@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { withBase } from 'vitepress'
 import { AuthApiError } from '../auth/client'
 import { useAuth } from '../auth/useAuth'
 
@@ -256,6 +257,12 @@ onBeforeUnmount(clearSavedTimer)
             </p>
           </div>
         </header>
+
+        <a v-if="user.isAdmin" class="profile-write" :href="withBase('/write')">
+          <span class="profile-write__icon" aria-hidden="true">✍️</span>
+          <span class="profile-write__text">写文章 / 编辑文章</span>
+          <span class="profile-write__arrow" aria-hidden="true">↗</span>
+        </a>
 
         <footer class="profile-footer">
           <span class="profile-joined">加入于 {{ joinedAt }}</span>
@@ -626,6 +633,33 @@ onBeforeUnmount(clearSavedTimer)
 }
 
 /* 底部操作 */
+.profile-write {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background-color: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.profile-write:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.profile-write__arrow {
+  margin-left: auto;
+  color: var(--vp-c-text-3);
+  font-size: 13px;
+}
+
 .profile-footer {
   display: flex;
   flex-wrap: wrap;

@@ -7,6 +7,7 @@ import type { AuthDb, User } from './db.js';
 import type { EmailService } from './email.js';
 import { AppError, ValidationError } from './errors.js';
 import type { GithubClient } from './github.js';
+import { parse, readJson } from './http.js';
 import { isAdminEmail, validateNick } from './nick.js';
 import {
   OAUTH_STATE_COOKIE,
@@ -15,6 +16,7 @@ import {
   sanitizeRedirect,
   verifyOAuthState,
 } from './oauth-state.js';
+import { originGuard } from './origin.js';
 import { SessionService } from './session.js';
 
 interface AuthDeps {
@@ -52,26 +54,6 @@ const nickSchema = z.object({
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
-}
-
-async function readJson(c: Context): Promise<unknown> {
-  const contentType = c.req.header('content-type') ?? '';
-  if (!contentType.toLowerCase().includes('application/json')) {
-    throw new AppError(415, 'unsupported_media_type', '请求必须使用 application/json');
-  }
-  try {
-    return await c.req.json();
-  } catch {
-    throw new ValidationError('请求格式错误');
-  }
-}
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) {
-    throw new ValidationError(result.error.issues[0]?.message ?? '参数不合法');
-  }
-  return result.data;
 }
 
 function publicUser(user: User, config: AppConfig): PublicUser {
@@ -117,18 +99,7 @@ export function createAuthRouter(deps: AuthDeps): Hono {
     }),
   );
 
-  app.use('*', async (c, next) => {
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) {
-      const origin = c.req.header('origin');
-      if (origin && !config.allowedOrigins.includes(origin)) {
-        return c.json({ error: 'forbidden_origin', message: '请求来源不被允许' }, 403);
-      }
-      if (c.req.header('sec-fetch-site') === 'cross-site') {
-        return c.json({ error: 'forbidden_origin', message: '请求来源不被允许' }, 403);
-      }
-    }
-    await next();
-  });
+  app.use('*', originGuard(config));
 
   app.get('/avatar/qq/:uin', async (c) => {
     const uin = c.req.param('uin');

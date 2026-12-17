@@ -1,0 +1,42 @@
+/* 文章页顶部工具行（doc-before）：卡片返回导航 + 「编辑」入口并排 */
+.na-doc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 文章页「编辑」按钮：与 KnowledgeCardNav 的返回胶囊同款观感 */
+.na-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 4px 10px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  background-color: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.na-edit-link:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.na-edit-link__icon {
+  flex: none;
+  font-size: 14px;
+}
+
+@media print {
+  .na-edit-link,
+  .na-doc-tools {
+    display: none !important;
+  }
+}

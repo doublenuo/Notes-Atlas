@@ -3,6 +3,10 @@ blogs.lovetulin.cn {
 	handle /api/auth/* {
 		reverse_proxy 127.0.0.1:8787
 	}
+	# 在线编辑文章（/api/admin/*）：同样反代到网关，否则编辑器保存会 404
+	handle /api/admin/* {
+		reverse_proxy 127.0.0.1:8787
+	}
 	handle /twikoo-api* {
 		reverse_proxy 127.0.0.1:8787
 	}

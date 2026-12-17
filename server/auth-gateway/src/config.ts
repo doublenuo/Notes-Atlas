@@ -33,6 +33,11 @@ export interface AppConfig {
   emailCooldownSeconds: number;
   emailHourlyLimit: number;
   emailIpHourlyLimit: number;
+  /** 在线编辑文章：GitHub Contents API 的提交目标与凭据 */
+  contentRepo: string;
+  contentBranch: string;
+  contentRoot: string;
+  contentToken?: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -128,5 +133,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
     emailCooldownSeconds: integer(env, 'EMAIL_COOLDOWN_SECONDS', 60),
     emailHourlyLimit: integer(env, 'EMAIL_HOURLY_LIMIT', 5),
     emailIpHourlyLimit: integer(env, 'EMAIL_IP_HOURLY_LIMIT', 20),
+    contentRepo: text(env, 'GITHUB_CONTENT_REPO', 'doublenuo/Notes-Atlas'),
+    contentBranch: text(env, 'GITHUB_CONTENT_BRANCH', 'main'),
+    contentRoot: text(env, 'CONTENT_ROOT', 'docs').replace(/^\/+|\/+$/g, '') || 'docs',
+    // 细粒度 PAT（只给这个仓库的 contents:write）；留空则在线编辑不可用（管理员仍可读接口但保存报 503）
+    contentToken: text(env, 'GITHUB_CONTENT_TOKEN') || undefined,
   };
 }

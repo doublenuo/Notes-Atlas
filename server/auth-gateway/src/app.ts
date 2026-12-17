@@ -4,7 +4,9 @@ import type { AuthDb } from './db.js';
 import type { EmailService } from './email.js';
 import { AppError } from './errors.js';
 import type { GithubClient } from './github.js';
+import { createAdminRouter } from './admin.js';
 import { createAuthRouter } from './auth.js';
+import { GithubContentClient } from './content.js';
 import type { SessionService } from './session.js';
 import { createTwikooProxy } from './twikoo.js';
 
@@ -14,6 +16,8 @@ export interface AppDeps {
   sessions: SessionService;
   emailService: EmailService;
   github: GithubClient;
+  /** 在线编辑文章的 GitHub Contents 客户端；不传时按 config 构造（测试可注入 mock） */
+  content?: GithubContentClient;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -29,6 +33,14 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.route('/api/auth', createAuthRouter(deps));
+  app.route(
+    '/api/admin',
+    createAdminRouter({
+      config: deps.config,
+      sessions: deps.sessions,
+      content: deps.content ?? new GithubContentClient(deps.config, deps.fetchImpl),
+    }),
+  );
   app.all('/twikoo-api/*', createTwikooProxy(deps, true));
   app.all('*', createTwikooProxy(deps, false));
 

@@ -11,18 +11,23 @@ QQ 邮箱用户会自动使用 QQ 头像；QQ 昵称无法通过邮箱公开获�
 ```
 src/
   app.ts          Hono 应用、路由与健康检查
+  admin.ts        /api/admin 在线编辑文章（站长）
   auth.ts         /api/auth 路由
   config.ts       环境变量解析
+  content.ts      GitHub Contents API 客户端与文章路径校验
   db.ts           node:sqlite 数据访问
   email.ts        验证码、限流、SMTP 发信
   github.ts       GitHub OAuth
+  http.ts         JSON 请求体解析与 zod 校验（auth/admin 共用）
   nick.ts         邮箱/昵称清洗
   oauth-state.ts  带签名的 OAuth state
+  origin.ts       写请求来源校验（防 CSRF，auth/admin 共用）
   session.ts      会话与 Cookie
   server.ts       启动入口
   twikoo.ts       Twikoo 反向代理与提交校验
 test/
   gateway.test.ts 集成测试（内存数据库 + mock Twikoo / GitHub / Mailer）
+  admin.test.ts   在线编辑接口测试（鉴权、路径校验、乐观锁冲突）
 ```
 
 ## 本地开发
@@ -73,9 +78,9 @@ docker compose -f compose.yml -f compose.caddy.yml up -d --build
 
 此时网关通过 `http://twikoo:8080` 访问 Twikoo，不需要把 8080 暴露到宿主机；Caddy 中也应写 `reverse_proxy auth-gateway:8787`，而不是 `127.0.0.1:8787`。
 
-Caddy 参考 `Caddyfile.example`，把其中两条路由合并进现有站点配置：
+Caddy 参考 `Caddyfile.example`，把其中三条路由合并进现有站点配置：
 
-- `blogs.lovetulin.cn`：`/api/auth/*` 与 `/twikoo-api*` 反代到 `127.0.0.1:8787`，其余仍由静态文件服务；
+- `blogs.lovetulin.cn`：`/api/auth/*`、`/api/admin/*` 与 `/twikoo-api*` 反代到 `127.0.0.1:8787`，其余仍由静态文件服务；
 - `comments.lovetulin.cn`：整站反代到 `127.0.0.1:8787`，由网关再转发给本机 Twikoo `:8080`。
 
 Twikoo 的 `8080` 端口不要暴露公网；安全组只放行 80/443。
@@ -146,3 +151,27 @@ docker compose up -d
 - **验证码收不到**：先看 `docker compose logs`；DirectMail 需要域名验证与 SPF/DKIM，且 25 端口通常不可用。
 - **GitHub 回调失败**：检查回调 URL 是否完全一致，以及 `GITHUB_CALLBACK_URL` 是否与 OAuth App 配置一致。
 - **评论区 502**：网关无法连接 `TWIKOO_UPSTREAM`；确认 Twikoo 正在 `:8080` 监听，Linux 下 `host.docker.internal` 已通过 `extra_hosts` 映射。如果 Twikoo 容器只绑定 `127.0.0.1:8080`，宿主机网关地址可能访问不到，可把 `TWIKOO_UPSTREAM` 改成 Twikoo 容器名/服务名，并让两个容器加入同一 Docker 网络。
+
+## 在线编辑文章（`/api/admin/*`）
+
+站点内置的移动端编辑器（`/write` 页面与文章页的「编辑」按钮）通过这组接口读写 `docs/` 下的 Markdown：
+
+| 接口 | 说明 |
+| ---- | ---- |
+| `GET /api/admin/tree` | `docs` 下的目录与 md 清单（新建文章选目录、查重名），60 秒缓存 |
+| `GET /api/admin/file?path=docs/xxx.md` | 读取文件内容与 `sha`（编辑时做乐观锁） |
+| `PUT /api/admin/file` | 保存：`{ path, content, sha?, message? }`，不带 `sha` 是新建，带 `sha` 是更新 |
+
+鉴权：必须登录，且邮箱在 `ADMIN_EMAILS` 白名单里（`/api/auth/me` 的 `isAdmin`）。
+非白名单返回 403，未登录返回 401，`sha` 不匹配或有并发修改返回 409 `content_conflict`。
+
+写入通道是 **GitHub Contents API**（不挂仓库、不需要 SSH key）：
+
+- 需要配置 `GITHUB_CONTENT_TOKEN`：GitHub 细粒度 PAT，权限只要目标仓库的 **Contents: Read and write**；
+- 提交目标是 `GITHUB_CONTENT_REPO`（默认 `doublenuo/Notes-Atlas`）的 `GITHUB_CONTENT_BRANCH`（默认 `main`），
+  提交信息默认 `admin(write): <path>`；
+- 提交后由 `.github/workflows/deploy.yml` 自动重新构建发布，保存成功 ≠ 站点立刻生效（约 1–2 分钟）；
+- 不配置 token 时接口仍存在，但保存返回 503 `content_not_configured`。
+
+可编辑范围：`CONTENT_ROOT`（默认 `docs`）下的 `.md` 文件；`docs/.vitepress`、`docs/public`、
+`docs/superpowers`、`docs/@fragment` 与 `..` / 绝对路径一律拒绝（400）。

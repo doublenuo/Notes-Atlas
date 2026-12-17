@@ -31,13 +31,15 @@ import ProjectsPage from "./components/ProjectsPage.vue";
 import ProfilePage from "./components/ProfilePage.vue";
 import KnowledgeCardsPage from "./components/KnowledgeCardsPage.vue";
 import KnowledgeCardNav from "./components/KnowledgeCardNav.vue";
+import WritePage from "./components/WritePage.vue";
+import ArticleEditLink from "./components/ArticleEditLink.vue";
 import ScrollDownArrow from "./components/ScrollDownArrow.vue";
 import ReloadPrompt from "./components/ReloadPrompt.vue";
 import AuthNav from "./auth/AuthNav.vue";
 import AuthDialog from "./auth/AuthDialog.vue";
 import CommentAuth from "./auth/CommentAuth.vue";
 import GiscusNotice from "./auth/GiscusNotice.vue";
-import { initAuth } from "./auth/useAuth";
+import { initAuth, useAuth } from "./auth/useAuth";
 import { isCardFile } from "../plugins/knowledgeCardsCore.js";
 
 import { useData, useRoute } from "vitepress";
@@ -65,6 +67,7 @@ import "./styles/banner-feature-card.scss"; // 首页 Banner 特性区卡片化�
 import "./styles/mobile-home.scss"; // 手机端首页/分类/标签/归档：信息密度与响应式布局（须在主题 CSS 之后）
 import "./styles/print.scss"; // 打印样式：导出 PDF 时只输出正文（须在主题 CSS 之后）
 import "./styles/auth.scss"; // 评论登录入口/弹窗/身份卡，以及 Twikoo 表单的登录门禁
+import "./styles/write.scss"; // 文章页「编辑」入口与顶部工具行（/write 在线编辑器）
 
 export default {
   extends: Teek,
@@ -163,6 +166,17 @@ export default {
       const isKnowledgeCardPage = computed(() =>
         isCardFile(String(page.value.filePath ?? page.value.relativePath ?? "")),
       );
+      // 在线编辑器页面（/write，@pages/writePage.md）由自绘编辑器接管
+      const isWritePage = computed(
+        () => (page.value.frontmatter as { writePage?: boolean } | undefined)?.writePage === true,
+      );
+      // 文章页「编辑」入口：管理员登录后显示，且当前页是 docs 下的 md（filePath 是源文件相对路径）
+      const { user } = useAuth();
+      const canEditCurrentPage = computed(
+        () =>
+          Boolean(user.value?.isAdmin) &&
+          String(page.value.filePath ?? "").toLowerCase().endsWith(".md"),
+      );
       let ribbonActive = false;
       // 记录当前是否已渲染，防止 start 重复调用：initRibbon 在 canvas 已存在时会返回空清理函数，
       // 会覆盖掉真正的清理函数，导致后续 stop 无法移除 canvas
@@ -225,9 +239,15 @@ export default {
         "teek-theme-enhance-bottom": () => h(ThemeConfig, { onChange: handleThemeConfigChange }),
         // 放在「在 GitHub 上编辑此页面」和「最后更新于」之前
         "doc-footer-before": () => h(ArticleSponsor),
-        // 卡片页顶部导航（返回卡片墙 + 所属分组）：卡片页是普通文章页，
-        // page-top 只在 layout: page 的页面渲染，挂这里才生效
-        "doc-before": () => (isKnowledgeCardPage.value ? h(KnowledgeCardNav) : null),
+        // 卡片页顶部导航 + 站长「编辑」入口：普通文章页只渲染 VPDoc 插槽
+        // （page-top 只在 layout: page 的页面渲染），所以挂 doc-before
+        "doc-before": () => {
+          const tools = [];
+          if (isKnowledgeCardPage.value) tools.push(h(KnowledgeCardNav));
+          if (canEditCurrentPage.value) tools.push(h(ArticleEditLink));
+          if (!tools.length) return null;
+          return tools.length === 1 ? tools[0] : h("div", { class: "na-doc-tools" }, tools);
+        },
         // 「分享此页面」右侧的「导出 PDF」按钮
         "teek-article-share-after": () => h(ArticleExportPdf),
         // 首页 Banner 特性区下方的「向下滚动」箭头（点击平滑滚动到内容区）
@@ -266,7 +286,9 @@ export default {
                         ? h(ProfilePage)
                         : isKnowledgeCardsPage.value
                           ? h(KnowledgeCardsPage)
-                          : null,
+                          : isWritePage.value
+                            ? h(WritePage)
+                            : null,
         // PWA：新版本 / 离线就绪提示（组件内部SSR安全，仅在客户端注册 SW）
         "layout-bottom": () => (IS_PAGES ? h(ReloadPrompt) : [h(ReloadPrompt), h(AuthDialog)]),
         "not-found": () => h(NotFound),
