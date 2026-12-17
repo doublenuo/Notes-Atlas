@@ -32,6 +32,9 @@ const SECTION_PREFIX: Record<string, string> = {
   '01.组会材料': 'materials',
   '02.学习笔记': 'study',
   '03.工具与资源': 'tools',
+  // 知识卡片：卡片页落在 /cards/<标题 slug>，卡片墙（@pages/cardsPage.md）占 /cards。
+  // 派生规则必须与 plugins/knowledgeCardsCore.js 的 buildCard 一致，改一处要同步另一处。
+  '06.知识卡片': 'cards',
 }
 
 
@@ -151,6 +154,11 @@ export function collectPages(srcDir: string): PageInfo[] {
       // 不进 rewrites / 侧边栏 / RSS / sitemap。
       // 与 config.ts 的 srcExclude、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
       if (rel.startsWith('04.随笔/02.moments/')) continue
+      // 知识卡片目录下的知识地图与 README 是纯数据/说明文件（卡片墙由 @pages/cardsPage.md
+      // 提供，数据由 KnowledgeCardsPage.vue 读取这两个文件），不生成独立页面：
+      // 不进 rewrites / 侧边栏 / RSS / sitemap。
+      // 与 config.ts 的 srcExclude、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
+      if (rel === '06.知识卡片/知识地图.md' || rel === '06.知识卡片/README.md') continue
 
       let data: Record<string, unknown> = {}
       let content = ''

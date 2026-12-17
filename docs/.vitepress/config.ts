@@ -87,8 +87,15 @@ export default withPwa(defineConfig({
   rewrites: buildRewrites(PAGES),
   // 朋友圈碎片只作为时间线条目被 MomentsTimeline.vue 聚合（?raw 读取），不生成独立页面；
   // 朋友圈页面本体在 @pages/momentsPage.md，02.moments/ 是纯数据目录。
-  // 与 permalinks.ts 的 collectPages、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
-  srcExclude: ["superpowers/**", "04.随笔/02.moments/**"],
+  // 知识卡片的知识地图（组织文件）与 README 同理，由 @pages/cardsPage.md 的卡片墙读取，
+  // 不生成独立页面。与 permalinks.ts 的 collectPages、teekConfig.ts 的
+  // fileContentLoaderIgnore 三处口径一致
+  srcExclude: [
+    "superpowers/**",
+    "04.随笔/02.moments/**",
+    "06.知识卡片/知识地图.md",
+    "06.知识卡片/README.md",
+  ],
   // PWA：可安装 + 离线 + 新版本提示刷新。见 @vite-pwa/vitepress 的 withPwa 包装。
   // 关键约束：dist 有 359 个 HTML 共 43MB，不能全量预缓存；且 VitePress 的 HTML
   // 是在 Vite closeBundle 之后才写出，withPwa 通过 VitePress buildEnd 生成 SW 才看得到完整 dist。
@@ -299,6 +306,7 @@ export default withPwa(defineConfig({
         ]
       },
       { text: '🚀 项目实践', link: '/projects' },
+      { text: '🗂️ 知识卡片', link: '/cards' },
       {
         text: '✒️ 随笔',
         items: [

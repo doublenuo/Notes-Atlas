@@ -580,9 +580,14 @@ export const teekConfig = defineTeekConfig({
       coverImg: false,
       permalink: true,
       // 朋友圈碎片是元数据自洽的时间线条目，不要被自动补 title（文件名）/permalink 等
-      // 字段；否则每张卡片会顶着文件名当标题
+      // 字段；否则每张卡片会顶着文件名当标题。
+      // 知识卡片的知识地图与 README 是纯数据/说明文件（不生成页面），同样不补 frontmatter
       globOptions: {
-        ignore: ["**/02.moments/**"],
+        ignore: [
+          "**/02.moments/**",
+          "**/06.知识卡片/知识地图.md",
+          "**/06.知识卡片/README.md",
+        ],
       },
       transform(frontmatter) {
         if (frontmatter.title !== undefined) {
@@ -603,7 +608,11 @@ export const teekConfig = defineTeekConfig({
       "**/superpowers/**",
       // 朋友圈碎片只在 /moments 时间线里聚合展示，不进文章清单/归档/分类标签
       // （02.moments/ 是纯数据目录，页面本体在 @pages/momentsPage.md）
-      "**/02.moments/**"
+      "**/02.moments/**",
+      // 知识卡片的知识地图与 README 只是数据/说明文件，不生成页面；
+      // 与 config.ts 的 srcExclude、permalinks.ts 的 collectPages 三处口径一致
+      "**/06.知识卡片/知识地图.md",
+      "**/06.知识卡片/README.md"
     ],
     // 目录页条目修正：剥 /index 死链后缀 + 剔除朋友圈碎片，见 pruneCatalogue 注释
     catalogueOption: {

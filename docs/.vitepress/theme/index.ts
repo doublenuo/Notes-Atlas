@@ -29,6 +29,8 @@ import ReadingNotesPage from "./components/ReadingNotesPage.vue";
 import YearReviewPage from "./components/YearReviewPage.vue";
 import ProjectsPage from "./components/ProjectsPage.vue";
 import ProfilePage from "./components/ProfilePage.vue";
+import KnowledgeCardsPage from "./components/KnowledgeCardsPage.vue";
+import KnowledgeCardNav from "./components/KnowledgeCardNav.vue";
 import ScrollDownArrow from "./components/ScrollDownArrow.vue";
 import ReloadPrompt from "./components/ReloadPrompt.vue";
 import AuthNav from "./auth/AuthNav.vue";
@@ -36,6 +38,7 @@ import AuthDialog from "./auth/AuthDialog.vue";
 import CommentAuth from "./auth/CommentAuth.vue";
 import GiscusNotice from "./auth/GiscusNotice.vue";
 import { initAuth } from "./auth/useAuth";
+import { isCardFile } from "../plugins/knowledgeCardsCore.js";
 
 import { useData, useRoute } from "vitepress";
 
@@ -150,6 +153,16 @@ export default {
       const isProfilePage = computed(
         () => (page.value.frontmatter as { profile?: boolean } | undefined)?.profile === true,
       );
+      // 知识卡片墙（/cards，@pages/cardsPage.md）由自绘卡片墙接管；
+      // 卡片页本身（06.知识卡片/ 下的普通 md）只额外挂一条返回知识地图的导航
+      const isKnowledgeCardsPage = computed(
+        () => (page.value.frontmatter as { knowledgeCards?: boolean } | undefined)?.knowledgeCards === true,
+      );
+      // 注意：rewrites 之后 page.relativePath 是 URL 路径（cards/xxx.md），
+      // 卡片判定要用源文件路径 page.filePath（06.知识卡片/xxx.md）
+      const isKnowledgeCardPage = computed(() =>
+        isCardFile(String(page.value.filePath ?? page.value.relativePath ?? "")),
+      );
       let ribbonActive = false;
       // 记录当前是否已渲染，防止 start 重复调用：initRibbon 在 canvas 已存在时会返回空清理函数，
       // 会覆盖掉真正的清理函数，导致后续 stop 无法移除 canvas
@@ -212,6 +225,9 @@ export default {
         "teek-theme-enhance-bottom": () => h(ThemeConfig, { onChange: handleThemeConfigChange }),
         // 放在「在 GitHub 上编辑此页面」和「最后更新于」之前
         "doc-footer-before": () => h(ArticleSponsor),
+        // 卡片页顶部导航（返回卡片墙 + 所属分组）：卡片页是普通文章页，
+        // page-top 只在 layout: page 的页面渲染，挂这里才生效
+        "doc-before": () => (isKnowledgeCardPage.value ? h(KnowledgeCardNav) : null),
         // 「分享此页面」右侧的「导出 PDF」按钮
         "teek-article-share-after": () => h(ArticleExportPdf),
         // 首页 Banner 特性区下方的「向下滚动」箭头（点击平滑滚动到内容区）
@@ -248,7 +264,9 @@ export default {
                       ? h(ProjectsPage)
                       : isProfilePage.value
                         ? h(ProfilePage)
-                        : null,
+                        : isKnowledgeCardsPage.value
+                          ? h(KnowledgeCardsPage)
+                          : null,
         // PWA：新版本 / 离线就绪提示（组件内部SSR安全，仅在客户端注册 SW）
         "layout-bottom": () => (IS_PAGES ? h(ReloadPrompt) : [h(ReloadPrompt), h(AuthDialog)]),
         "not-found": () => h(NotFound),
