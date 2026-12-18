@@ -36,6 +36,10 @@ const BASE_CONFIG: AppConfig = {
   contentBranch: 'main',
   contentRoot: 'docs',
   contentToken: 'content-token',
+  contentStore: 'github',
+  contentRepoRoot: '/repo',
+  contentCommitMessage: 'admin(write): 在线编辑保存',
+  contentPushTimeoutMs: 120_000,
 };
 
 const ORIGIN = 'http://localhost:5173';

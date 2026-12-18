@@ -3,7 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { withBase } from "vitepress";
 import { AuthApiError } from "../auth/client";
 import { useAuth } from "../auth/useAuth";
-import { fetchAdminFile, fetchAdminTree, saveAdminFile, type AdminTree } from "../admin/client";
+import {
+  fetchAdminFile,
+  fetchAdminStatus,
+  fetchAdminTree,
+  saveAdminFile,
+  type AdminTree,
+} from "../admin/client";
 import { applyMarkdownAction, countWords, renderMarkdown, type MarkdownAction } from "../admin/markdown";
 
 /**
@@ -28,6 +34,9 @@ const saving = ref(false);
 const error = ref("");
 const notice = ref("");
 const commitUrl = ref("");
+/** 本地模式的发布进度（保存后轮询 /api/admin/status：推送到仓库等 CI 构建） */
+const publishMessage = ref("");
+let pollTimer: ReturnType<typeof setInterval> | undefined;
 const previewMode = ref(false);
 const tree = ref<AdminTree | null>(null);
 const dir = ref("docs");
@@ -89,6 +98,52 @@ function applyTemplate() {
   const next = buildTemplate(template.value, fileName.value);
   content.value = next;
   lastGenerated = next;
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = undefined;
+  }
+}
+
+async function pollBuild() {
+  try {
+    const status = await fetchAdminStatus();
+    const build = status?.build;
+    if (!build) {
+      stopPolling();
+      return;
+    }
+    if (build.building) {
+      publishMessage.value = "正在推送到仓库…";
+      return;
+    }
+    stopPolling();
+    if (build.lastOk) {
+      publishMessage.value = "已推送，CI 构建完成后站点更新（约 1–2 分钟）";
+    } else {
+      publishMessage.value = build.lastMessage || "推送失败，请稍后重试";
+    }
+  } catch {
+    // 单次状态查询失败不打断轮询
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  publishMessage.value = "正在推送到仓库…";
+  let ticks = 0;
+  pollTimer = setInterval(() => {
+    ticks += 1;
+    if (ticks > 120) {
+      stopPolling();
+      publishMessage.value = "推送仍在进行，稍后刷新站点查看";
+      return;
+    }
+    void pollBuild();
+  }, 3000);
+  void pollBuild();
 }
 
 function syncUrl(nextPath: string) {
@@ -173,6 +228,8 @@ async function save() {
   error.value = "";
   notice.value = "";
   commitUrl.value = "";
+  publishMessage.value = "";
+  stopPolling();
 
   const target = currentPath.value;
   if (!target) {
@@ -198,7 +255,14 @@ async function save() {
     lastGenerated = content.value;
     mode.value = "edit";
     syncUrl(result.path);
-    notice.value = `已提交到仓库（${result.commitSha.slice(0, 7) || "commit"}），CI 构建完成后站点更新，约 1–2 分钟。`;
+    if (result.commitUrl || result.commitSha) {
+      // github 模式：提交到仓库，等 CI 构建
+      notice.value = `已提交到仓库（${result.commitSha.slice(0, 7) || "commit"}），CI 构建完成后站点更新，约 1–2 分钟。`;
+    } else {
+      // local 模式：文件已写到服务器，后台正在 git push 触发 CI
+      notice.value = "已保存到服务器";
+      startPolling();
+    }
   } catch (e) {
     if (e instanceof AuthApiError) {
       if (e.status === 409) {
@@ -234,6 +298,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopPolling();
   if (typeof window !== "undefined") {
     window.removeEventListener("beforeunload", handleBeforeUnload);
   }
@@ -297,6 +362,7 @@ onBeforeUnmount(() => {
         {{ notice }}
         <a v-if="commitUrl" :href="commitUrl" target="_blank" rel="noopener">查看 commit ↗</a>
       </p>
+      <p v-if="publishMessage" class="write-notice" role="status">{{ publishMessage }}</p>
 
       <div class="write-toolbar" role="toolbar" aria-label="Markdown 工具栏">
         <button type="button" title="二级标题" @click="runAction('h2')">H2</button>

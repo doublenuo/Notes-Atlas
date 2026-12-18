@@ -38,6 +38,14 @@ export interface AppConfig {
   contentBranch: string;
   contentRoot: string;
   contentToken?: string;
+  /** 文章存储后端：github = GitHub Contents API 提交；local = 服务器本地仓库 + 本地构建发布 */
+  contentStore: 'github' | 'local';
+  /** local：本地仓库根目录（容器内挂载点） */
+  contentRepoRoot: string;
+  /** local：保存后提交并推送的 commit 信息（推送到 contentBranch，由 CI 构建发布） */
+  contentCommitMessage: string;
+  /** local：git 推送超时（毫秒） */
+  contentPushTimeoutMs: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -138,5 +146,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
     contentRoot: text(env, 'CONTENT_ROOT', 'docs').replace(/^\/+|\/+$/g, '') || 'docs',
     // 细粒度 PAT（只给这个仓库的 contents:write）；留空则在线编辑不可用（管理员仍可读接口但保存报 503）
     contentToken: text(env, 'GITHUB_CONTENT_TOKEN') || undefined,
+    contentStore: text(env, 'CONTENT_STORE', 'github').toLowerCase() === 'local' ? 'local' : 'github',
+    contentRepoRoot: text(env, 'CONTENT_REPO_ROOT', '/repo'),
+    contentCommitMessage: text(env, 'CONTENT_COMMIT_MESSAGE', 'admin(write): 在线编辑保存'),
+    contentPushTimeoutMs: integer(env, 'CONTENT_PUSH_TIMEOUT_SECONDS', 120) * 1000,
   };
 }

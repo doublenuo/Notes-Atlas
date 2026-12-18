@@ -32,6 +32,14 @@ const BASE_CONFIG: AppConfig = {
   emailCooldownSeconds: 60,
   emailHourlyLimit: 5,
   emailIpHourlyLimit: 20,
+  contentRepo: 'owner/repo',
+  contentBranch: 'main',
+  contentRoot: 'docs',
+  contentToken: 'content-token',
+  contentStore: 'github',
+  contentRepoRoot: '/repo',
+  contentCommitMessage: 'admin(write): 在线编辑保存',
+  contentPushTimeoutMs: 120_000,
 };
 
 class MemoryMailer implements Mailer {

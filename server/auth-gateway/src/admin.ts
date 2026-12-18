@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { AppConfig } from './config.js';
-import type { GithubContentClient } from './content.js';
+import type { ContentPublisher } from './publish.js';
+import type { ContentStore } from './content.js';
 import { ValidationError } from './errors.js';
 import { parse, readJson } from './http.js';
 import { isAdminEmail } from './nick.js';
@@ -19,7 +20,9 @@ import type { SessionService } from './session.js';
 export interface AdminDeps {
   config: AppConfig;
   sessions: SessionService;
-  content: GithubContentClient;
+  content: ContentStore;
+  /** 本地模式的构建发布器（github 模式为 undefined） */
+  publisher?: ContentPublisher;
 }
 
 const saveSchema = z.object({
@@ -68,6 +71,14 @@ export function createAdminRouter(deps: AdminDeps): Hono {
   app.put('/file', async (c) => {
     const body = parse(saveSchema, await readJson(c));
     return c.json(await content.writeFile(body));
+  });
+
+  // 构建发布状态：本地模式保存后前端轮询它（github 模式 build 为 null）
+  app.get('/status', (c) => {
+    return c.json({
+      store: config.contentStore,
+      build: deps.publisher?.status() ?? null,
+    });
   });
 
   return app;

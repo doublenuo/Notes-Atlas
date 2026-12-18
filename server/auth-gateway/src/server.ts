@@ -50,7 +50,13 @@ const server = serve(
     console.info(`[gateway] Twikoo upstream: ${config.twikooUpstream}`);
     if (config.smtpDryRun) console.info('[gateway] SMTP_DRY_RUN 已开启，验证码只写入日志');
     if (!github.configured) console.info('[gateway] GitHub OAuth 未配置');
-    if (!config.contentToken) console.info('[gateway] 未配置 GITHUB_CONTENT_TOKEN，在线编辑文章不可用');
+    if (config.contentStore === 'local') {
+      console.info(
+        `[gateway] 文章存储：本地仓库 ${config.contentRepoRoot}，保存后 git push 到 ${config.contentRepo}@${config.contentBranch} 触发 CI 构建`,
+      );
+    } else if (!config.contentToken) {
+      console.info('[gateway] 未配置 GITHUB_CONTENT_TOKEN，在线编辑文章不可用');
+    }
   },
 );
 

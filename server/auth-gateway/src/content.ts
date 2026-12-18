@@ -39,6 +39,21 @@ export interface ContentCommit {
   commitUrl: string;
 }
 
+/**
+ * 文章存储的统一接口：/api/admin/* 只依赖这三个方法，
+ * 具体是 GitHub Contents API（github）还是服务器本地仓库（local，见 local-content.ts）由 CONTENT_STORE 决定。
+ */
+export interface ContentStore {
+  listTree(): Promise<ContentTree>;
+  readFile(path: unknown): Promise<ContentFile>;
+  writeFile(input: {
+    path: unknown;
+    content: unknown;
+    sha?: unknown;
+    message?: unknown;
+  }): Promise<ContentCommit>;
+}
+
 interface ContentsResponse {
   content?: string;
   encoding?: string;
@@ -82,7 +97,7 @@ export function normalizeContentPath(input: unknown, root = 'docs'): string {
   return raw;
 }
 
-function isExcludedPath(path: string, root: string): boolean {
+export function isExcludedPath(path: string, root: string): boolean {
   if (!path.startsWith(`${root}/`)) return true;
   return path
     .slice(root.length + 1)
@@ -95,7 +110,7 @@ function encodeRepoPath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-export class GithubContentClient {
+export class GithubContentClient implements ContentStore {
   private readonly config: AppConfig;
   private readonly fetchImpl: typeof fetch;
   private treeCache: { at: number; value: ContentTree } | null = null;

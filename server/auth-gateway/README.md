@@ -165,13 +165,27 @@ docker compose up -d
 鉴权：必须登录，且邮箱在 `ADMIN_EMAILS` 白名单里（`/api/auth/me` 的 `isAdmin`）。
 非白名单返回 403，未登录返回 401，`sha` 不匹配或有并发修改返回 409 `content_conflict`。
 
-写入通道是 **GitHub Contents API**（不挂仓库、不需要 SSH key）：
+写入通道由 `CONTENT_STORE` 决定，两种都靠 `GITHUB_CONTENT_TOKEN` 认证：
 
-- 需要配置 `GITHUB_CONTENT_TOKEN`：GitHub 细粒度 PAT，权限只要目标仓库的 **Contents: Read and write**；
+**`CONTENT_STORE=github`（默认）**——GitHub Contents API，不挂仓库：
+
+- `GITHUB_CONTENT_TOKEN` 用细粒度 PAT，权限只要目标仓库的 **Contents: Read and write**；
 - 提交目标是 `GITHUB_CONTENT_REPO`（默认 `doublenuo/Notes-Atlas`）的 `GITHUB_CONTENT_BRANCH`（默认 `main`），
   提交信息默认 `admin(write): <path>`；
-- 提交后由 `.github/workflows/deploy.yml` 自动重新构建发布，保存成功 ≠ 站点立刻生效（约 1–2 分钟）；
-- 不配置 token 时接口仍存在，但保存返回 503 `content_not_configured`。
+- 提交后由 `.github/workflows/deploy.yml` 自动重新构建发布，保存成功 ≠ 站点立刻生效（约 1–2 分钟）。
+
+**`CONTENT_STORE=local`**——服务器本地仓库（`/opt/notes-atlas` 挂到容器 `/repo`）：
+
+- 读取直接走本地文件系统（`CONTENT_REPO_ROOT` 下的 `CONTENT_ROOT=docs`），不再调 GitHub API；
+- 保存 = 写本地文件 → `git add docs` + `git commit`（`CONTENT_COMMIT_MESSAGE`）→ `git push`
+  `https://x-access-token:<GITHUB_CONTENT_TOKEN>@github.com/<GITHUB_CONTENT_REPO>.git HEAD:<GITHUB_CONTENT_BRANCH>`；
+- 推送触发 `deploy.yml` 构建并 rsync 到 `/opt/blogs`，所以仍需等 CI 完成（约 1–2 分钟）；
+- 推送结果可从 `GET /api/admin/status` 查（`build.building / lastOk / lastMessage`），错误信息里的 token 已脱敏；
+- 容器需要 `git`（镜像已装）与仓库目录的写权限（宿主机把仓库 chown 给容器内 `node` 的 uid 1000）；
+- 不选这条路做「服务器本地构建」，是因为 VitePress 全量构建实测峰值 3.3G 内存，
+  1.8G 的机器会被 OOM killer 杀掉（详见提交记录）。
+
+不配置 token 时接口仍存在，但保存返回 503 `content_not_configured`。
 
 可编辑范围：`CONTENT_ROOT`（默认 `docs`）下的 `.md` 文件；`docs/.vitepress`、`docs/public`、
 `docs/superpowers`、`docs/@fragment` 与 `..` / 绝对路径一律拒绝（400）。

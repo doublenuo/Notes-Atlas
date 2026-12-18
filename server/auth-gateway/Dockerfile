@@ -7,7 +7,8 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-alpine AS runtime
-RUN apk add --no-cache su-exec \
+# su-exec：entrypoint 降权到 node 用户；git：CONTENT_STORE=local 时提交并 push docs 改动
+RUN apk add --no-cache su-exec git \
   && mkdir -p /data \
   && chown node:node /data
 WORKDIR /app

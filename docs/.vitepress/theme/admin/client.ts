@@ -24,6 +24,22 @@ export interface AdminCommit {
   commitUrl: string;
 }
 
+export interface AdminBuildStatus {
+  building: boolean;
+  pending: boolean;
+  lastOk: boolean | null;
+  lastMessage: string;
+  lastFinishedAt: number | null;
+  lastDurationMs: number | null;
+}
+
+export interface AdminStatus {
+  /** github = 提交到仓库等 CI 构建；local = 服务器本地构建发布 */
+  store: "github" | "local";
+  /** 只有 local 模式有构建状态；github 模式为 null */
+  build: AdminBuildStatus | null;
+}
+
 const API_BASE = "/api/admin";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -58,6 +74,10 @@ export function fetchAdminTree(): Promise<AdminTree> {
 
 export function fetchAdminFile(path: string): Promise<AdminFile> {
   return request<AdminFile>(`/file?path=${encodeURIComponent(path)}`);
+}
+
+export function fetchAdminStatus(): Promise<AdminStatus> {
+  return request<AdminStatus>("/status");
 }
 
 export function saveAdminFile(input: {
