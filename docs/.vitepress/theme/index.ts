@@ -32,6 +32,7 @@ import ProfilePage from "./components/ProfilePage.vue";
 import KnowledgeCardsPage from "./components/KnowledgeCardsPage.vue";
 import KnowledgeCardNav from "./components/KnowledgeCardNav.vue";
 import WritePage from "./components/WritePage.vue";
+import SecretDocsPage from "./components/SecretDocsPage.vue";
 import ArticleEditLink from "./components/ArticleEditLink.vue";
 import ScrollDownArrow from "./components/ScrollDownArrow.vue";
 import ReloadPrompt from "./components/ReloadPrompt.vue";
@@ -170,6 +171,10 @@ export default {
       const isWritePage = computed(
         () => (page.value.frontmatter as { writePage?: boolean } | undefined)?.writePage === true,
       );
+      // 私密文档页面（/secret，@pages/secretPage.md）由自绘解锁页接管
+      const isSecretDocsPage = computed(
+        () => (page.value.frontmatter as { secretDocs?: boolean } | undefined)?.secretDocs === true,
+      );
       // 文章页「编辑」入口：管理员登录后显示，且当前页是 docs 下的 md（filePath 是源文件相对路径）
       const { user } = useAuth();
       const canEditCurrentPage = computed(
@@ -288,7 +293,9 @@ export default {
                           ? h(KnowledgeCardsPage)
                           : isWritePage.value
                             ? h(WritePage)
-                            : null,
+                            : isSecretDocsPage.value
+                              ? h(SecretDocsPage)
+                              : null,
         // PWA：新版本 / 离线就绪提示（组件内部SSR安全，仅在客户端注册 SW）
         "layout-bottom": () => (IS_PAGES ? h(ReloadPrompt) : [h(ReloadPrompt), h(AuthDialog)]),
         "not-found": () => h(NotFound),

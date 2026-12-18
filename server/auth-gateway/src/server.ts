@@ -57,6 +57,7 @@ const server = serve(
     } else if (!config.contentToken) {
       console.info('[gateway] 未配置 GITHUB_CONTENT_TOKEN，在线编辑文章不可用');
     }
+    if (!config.secretDocPassword) console.info('[gateway] 未配置 SECRET_DOC_PASSWORD，私密文档不可用');
   },
 );
 

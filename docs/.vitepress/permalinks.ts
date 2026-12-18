@@ -170,6 +170,10 @@ export function collectPages(srcDir: string): PageInfo[] {
         // 畸形 frontmatter 不应让整次构建失败，退回用文件名当标题
       }
 
+      // 私密文档（frontmatter secret: true）不生成公开页面：不进 rewrites / 侧边栏 / sitemap / RSS。
+      // 与 config.ts 的 srcExclude、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
+      if (data.secret === true || data.secret === 'true') continue
+
       const h1 = content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? ''
       const title = String(data.title ?? h1 ?? path.basename(rel, '.md')).trim()
 

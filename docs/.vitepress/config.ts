@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { collectPages, buildRewrites, buildSidebar } from './permalinks'
 import { obsidianEmbed } from './plugins/obsidianEmbed.js'
+import { collectSecretDocs } from './plugins/secretDocs.js'
 import { math } from './plugins/math.js'
 import { katexGuard } from './plugins/mathGuard.js'
 import { imageSizePlugin } from './plugins/imageSize'
@@ -22,6 +23,9 @@ const DOCS_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
 // 有 permalink 的用它；没有的用文档标题派生 slug。详见 ./permalinks.ts
 const PAGES = collectPages(DOCS_ROOT)
+
+// 私密文档（frontmatter `secret: true`）：不生成公开页面，只能经 /api/secret 用密码查看
+const SECRET_DOCS = collectSecretDocs(DOCS_ROOT)
 
 // withPwa 返回 Promise<UserConfigExport>；VitePress 在 resolveConfigExtends 里会 await 配置导出。
 // 它会链式包装 transformHead / buildEnd（不会覆盖 SEO head 与 katexGuard），
@@ -95,6 +99,9 @@ export default withPwa(defineConfig({
     "04.随笔/02.moments/**",
     "06.知识卡片/知识地图.md",
     "06.知识卡片/README.md",
+    // 私密文档（secret: true）：不生成 HTML，不进搜索/sitemap/RSS；
+    // 与 permalinks.collectPages、teekConfig.fileContentLoaderIgnore 三处口径一致
+    ...SECRET_DOCS,
   ],
   // PWA：可安装 + 离线 + 新版本提示刷新。见 @vite-pwa/vitepress 的 withPwa 包装。
   // 关键约束：dist 有 359 个 HTML 共 43MB，不能全量预缓存；且 VitePress 的 HTML
@@ -336,7 +343,8 @@ export default withPwa(defineConfig({
           { text: "📋 文章清单", link: "/articles" },
           { text: "🗂️ 归档资源", link: "/archives" },
           { text: "🗃️ 文章分类", link: "/categories" },
-          { text: "🏷️ 标签云", link: "/tags" }
+          { text: "🏷️ 标签云", link: "/tags" },
+          { text: "🔒 私密文档", link: "/secret" }
         ]
       }
     ],

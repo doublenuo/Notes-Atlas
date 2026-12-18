@@ -9,6 +9,8 @@ import { createAuthRouter } from './auth.js';
 import { ContentPublisher } from './publish.js';
 import { GithubContentClient, type ContentStore } from './content.js';
 import { LocalContentStore } from './local-content.js';
+import { createSecretRouter } from './secret.js';
+import { SecretDocService } from './secret-docs.js';
 import type { SessionService } from './session.js';
 import { createTwikooProxy } from './twikoo.js';
 
@@ -22,6 +24,8 @@ export interface AppDeps {
   content?: ContentStore;
   /** 本地模式的构建发布器；不传时按 config 构造（测试可注入 mock） */
   publisher?: ContentPublisher;
+  /** 私密文档服务；不传时按 config 构造 */
+  secretDocs?: SecretDocService;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -53,6 +57,13 @@ export function createApp(deps: AppDeps): Hono {
       sessions: deps.sessions,
       content,
       publisher,
+    }),
+  );
+  app.route(
+    '/api/secret',
+    createSecretRouter({
+      config: deps.config,
+      secretDocs: deps.secretDocs ?? new SecretDocService(deps.config),
     }),
   );
   app.all('/twikoo-api/*', createTwikooProxy(deps, true));

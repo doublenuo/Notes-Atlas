@@ -196,6 +196,8 @@ function createCard(relPath, { title, url, data, body }) {
     level: parseLevel(data.level),
     freq: freq.count,
     freqLabel: freq.label,
+    /** 私密卡片（frontmatter secret: true）：不显示在卡片墙，也不能从知识地图里点到 */
+    secret: data.secret === true || data.secret === "true",
     /** 显式题号（frontmatter.qid），null 表示交给按顺序的自动编号 */
     qidNumber: parseQid(data.qid),
     kind: str(data.type).toLowerCase() === "code" ? "code" : "qa",
@@ -384,7 +386,10 @@ function assignQuestionNumbers(groups) {
  * cards 为卡片数据数组（buildCard / cardFromPageData 的产物），indexRaw 为知识地图原文。
  */
 export function assembleKnowledgeCards({ cards, indexRaw }) {
-  const list = Array.isArray(cards) ? cards : [];
+  const all = Array.isArray(cards) ? cards : [];
+  // 私密卡片（secret: true）不进卡片墙，也不能从知识地图里点到：引用它们的行静默跳过
+  const hidden = all.filter((card) => card.secret);
+  const list = all.filter((card) => !card.secret);
   const used = new Set();
   const groupTitlesByRel = {};
   const groups = [];
@@ -398,6 +403,8 @@ export function assembleKnowledgeCards({ cards, indexRaw }) {
     for (const item of group.items) {
       const card = resolveCardTarget(item.target, list);
       if (!card) {
+        // 引用了私密卡片：不显示为「未找到」，直接隐藏这一条
+        if (resolveCardTarget(item.target, hidden)) continue;
         missing.push({ target: item.target, note: item.note });
         continue;
       }

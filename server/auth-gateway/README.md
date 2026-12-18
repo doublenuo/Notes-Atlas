@@ -187,5 +187,29 @@ docker compose up -d
 
 不配置 token 时接口仍存在，但保存返回 503 `content_not_configured`。
 
+## 私密文档（`/api/secret/*`）
+
+任意 markdown 的 frontmatter 写 `secret: true` 即为私密文档：
+
+- 站点构建时由 `docs/.vitepress/plugins/secretDocs.js` 扫描出来，`srcExclude` 掉：
+  不生成公开 HTML，不进搜索 / sitemap / RSS / 归档 / 标签 / 卡片墙 / 侧边栏；
+- 只能通过站内 `/secret` 页面输入**全局访问密码**（`.env` 的 `SECRET_DOC_PASSWORD`）后查看，
+  内容由网关读取服务器本地仓库并渲染（markdown-it + KaTeX，`html: false` 防注入）。
+
+| 接口 | 说明 |
+| ---- | ---- |
+| `GET /api/secret/session` | `{ configured, unlocked }`，前端判断要不要显示输入框 |
+| `POST /api/secret/unlock` | `{ password }`；正确则下发独立 cookie `na_secret`（有效期 `SECRET_DOC_TTL_DAYS` 天） |
+| `POST /api/secret/lock` | 清掉 cookie |
+| `GET /api/secret/docs` | 私密文档清单（需已解锁） |
+| `GET /api/secret/doc?path=docs/xxx.md` | 渲染后的 HTML（需已解锁；非私密文档返回 404） |
+
+安全细节：
+
+- 密码用 sha256 后 `timingSafeEqual` 比较；同一 IP 一分钟内 5 次失败后返回 429；
+- cookie 值 = `<过期时间戳>.<HMAC(sessionSecret, "secret-doc:<exp>:<密码哈希前 16 位>")>`，
+  **在 `.env` 里换密码会让之前发出去的 cookie 立刻失效**；
+- `SECRET_DOC_PASSWORD` 留空时 `/api/secret/*` 返回 `503 secret_not_configured`，`/secret` 页面只显示提示。
+
 可编辑范围：`CONTENT_ROOT`（默认 `docs`）下的 `.md` 文件；`docs/.vitepress`、`docs/public`、
 `docs/superpowers`、`docs/@fragment` 与 `..` / 绝对路径一律拒绝（400）。

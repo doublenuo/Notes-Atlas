@@ -6,8 +6,13 @@ import { loadEnv } from "vite";
 // VitePress does not reliably populate process.env from .env before evaluating
 // this imported theme config, so load the local env file explicitly.
 const localEnv = loadEnv(process.env.NODE_ENV ?? "development", process.cwd(), "");
+import { fileURLToPath } from "node:url";
 import { imageUrl } from "./plugins/imageSource.js";
+import { collectSecretDocs } from "./plugins/secretDocs.js";
 import { BANNER_IMAGE_URL, BASE, IS_PAGES, IS_PREVIEW } from "./site";
+
+/** 私密文档（frontmatter secret: true）：不进归档/标签/最近更新/目录页 */
+const SECRET_DOCS = collectSecretDocs(fileURLToPath(new URL("..", import.meta.url)));
 
 const formatNumericTitle = (value: unknown) => {
   const text = String(value ?? "").trim();
@@ -612,7 +617,10 @@ export const teekConfig = defineTeekConfig({
       // 知识卡片的知识地图与 README 只是数据/说明文件，不生成页面；
       // 与 config.ts 的 srcExclude、permalinks.ts 的 collectPages 三处口径一致
       "**/06.知识卡片/知识地图.md",
-      "**/06.知识卡片/README.md"
+      "**/06.知识卡片/README.md",
+      // 私密文档（secret: true）不生成页面、不进归档/标签/最近更新/目录页；
+      // 与 config.ts 的 srcExclude、permalinks.ts 的 collectPages 三处口径一致
+      ...SECRET_DOCS.map((rel) => `**/${rel}`)
     ],
     // 目录页条目修正：剥 /index 死链后缀 + 剔除朋友圈碎片，见 pruneCatalogue 注释
     catalogueOption: {

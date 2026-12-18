@@ -46,6 +46,10 @@ export interface AppConfig {
   contentCommitMessage: string;
   /** local：git 推送超时（毫秒） */
   contentPushTimeoutMs: number;
+  /** 私密文档（frontmatter secret: true）的全局访问密码；留空则私密文档不可用 */
+  secretDocPassword?: string;
+  /** 私密文档解锁 cookie 有效期（秒） */
+  secretDocTtlSeconds: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -150,5 +154,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     contentRepoRoot: text(env, 'CONTENT_REPO_ROOT', '/repo'),
     contentCommitMessage: text(env, 'CONTENT_COMMIT_MESSAGE', 'admin(write): 在线编辑保存'),
     contentPushTimeoutMs: integer(env, 'CONTENT_PUSH_TIMEOUT_SECONDS', 120) * 1000,
+    secretDocPassword: text(env, 'SECRET_DOC_PASSWORD') || undefined,
+    secretDocTtlSeconds: integer(env, 'SECRET_DOC_TTL_DAYS', 30) * 24 * 60 * 60,
   };
 }
