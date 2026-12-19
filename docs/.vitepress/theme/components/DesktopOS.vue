@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { withBase } from "vitepress";
 import { useAuth } from "../auth/useAuth";
 
 /**
- * Web 桌面（/，见 docs/index.md 的 desktop: true）：
- * 全屏壁纸 + 顶部菜单栏 + 桌面快捷方式 + 底部 Dock + 可拖拽/最大化的窗口。
- * 窗口内容用 iframe 加载站内页面（页内通过 window.self !== window.top 自动进入
- * os-embed 模式，隐藏站点导航/侧栏，只显示正文，见 theme/styles/os-embed.scss）。
+ * Web 桌面（/，见 docs/index.md 的 desktop: true）—— GNOME / Ubuntu 风格（浅色 Adwaita）：
+ *   顶部面板：左「活动」（含全屏应用概览与搜索）、中间时钟、右侧托盘/系统菜单
+ *   左侧 Dock：常用应用竖向排列 + 底部「显示应用程序」
+ *   窗口：Adwaita 浅色标题栏（标题居中、右上角最小化 / 最大化 / 关闭），可拖拽、缩放、双击最大化
+ * 窗口内容用 iframe 加载站内页面（页内通过 window.self !== window.top 自动进入 os-embed 模式，
+ * 隐藏站点导航/侧栏，只显示正文，见 theme/styles/os-embed.scss）。
  */
 
 type AppGroup = "content" | "life" | "system" | "link";
@@ -60,19 +62,37 @@ const APPS: OSApp[] = [
   },
 ];
 
-const DESKTOP_APP_IDS = ["home", "articles", "cards", "secret", "moments", "projects", "write"];
-const desktopApps = DESKTOP_APP_IDS.map((id) => APPS.find((app) => app.id === id)).filter(
-  (app): app is OSApp => Boolean(app),
-);
+/** 桌面快捷方式（左上角） */
+const DESKTOP_APP_IDS = ["home", "articles", "cards", "secret", "moments", "projects"];
+/** 左侧 Dock（Ubuntu Dock 风格：常用应用竖向排列，底部另有「显示应用程序」） */
+const DOCK_APP_IDS = [
+  "home",
+  "articles",
+  "cards",
+  "secret",
+  "moments",
+  "projects",
+  "reading",
+  "write",
+  "profile",
+];
+
+const appById = (id: string): OSApp | undefined => APPS.find((app) => app.id === id);
+const desktopApps = DESKTOP_APP_IDS.map(appById).filter((app): app is OSApp => Boolean(app));
+const dockApps = DOCK_APP_IDS.map(appById).filter((app): app is OSApp => Boolean(app));
 
 const WALLPAPERS = [
+  {
+    name: "Ubuntu 紫",
+    background:
+      "radial-gradient(1100px 760px at 18% 8%, #9a4a8c 0%, rgba(154, 74, 140, 0) 62%), linear-gradient(140deg, #2c001e 0%, #4d1b46 46%, #77216f 100%)",
+  },
   {
     name: "星云",
     background:
       'url("https://static.lovetulin.cn/images/2026/11/09/20261029123245750-1793977869-hVG2-1794221372-1qpn.webp") center / cover no-repeat',
   },
   { name: "极光", background: "linear-gradient(140deg, #0f2027 0%, #203a43 46%, #2c5364 100%)" },
-  { name: "暮色", background: "linear-gradient(140deg, #1f0a3d 0%, #3c2a70 48%, #6a4c93 100%)" },
   {
     name: "深空",
     background:
@@ -80,9 +100,8 @@ const WALLPAPERS = [
   },
 ];
 
-/** 菜单栏高度（窗口层的坐标原点在它下方）与 Dock 预留高度 */
-const TOPBAR_H = 44;
-const DOCK_RESERVE = 96;
+/** 顶部面板高度（窗口层的坐标原点在它下方） */
+const TOPBAR_H = 32;
 
 interface OSWindow {
   id: string;
@@ -103,6 +122,8 @@ const viewport = reactive({ w: 1280, h: 800 });
 const isMobile = computed(() => viewport.w <= 820);
 const workW = computed(() => viewport.w);
 const workH = computed(() => Math.max(240, viewport.h - TOPBAR_H));
+/** 左侧 Dock 宽度（桌面端窗口默认避开它） */
+const dockOffset = computed(() => (isMobile.value ? 0 : 84));
 
 const windows = ref<OSWindow[]>([]);
 const zTop = ref(100);
@@ -111,10 +132,27 @@ const frameRefs = new Map<string, HTMLIFrameElement>();
 const drag = reactive({ id: "", mode: "" as "" | "move" | "resize", startX: 0, startY: 0, fromX: 0, fromY: 0 });
 
 const clockText = ref("");
+const dateText = ref("");
 const wallpaperIndex = ref(0);
 const wallpaperStyle = computed(() => ({ background: WALLPAPERS[wallpaperIndex.value]!.background }));
 
+/** 全屏应用概览（GNOME「活动」/ 显示应用程序） */
+const overviewOpen = ref(false);
+const query = ref("");
+const searchInput = ref<HTMLInputElement | null>(null);
+/** 右上角下拉面板：系统菜单 / 时钟面板 */
+const panel = ref<"" | "system" | "clock">("");
+
 const { user, ready, openLogin } = useAuth();
+
+const userLabel = computed(() => (user.value ? user.value.nick : "未登录"));
+const userInitial = computed(() => (user.value?.nick || "?").trim().slice(0, 1).toUpperCase());
+
+const filteredApps = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return APPS;
+  return APPS.filter((app) => app.name.toLowerCase().includes(q) || app.id.toLowerCase().includes(q));
+});
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -142,18 +180,19 @@ function openApp(app: OSApp): void {
     return;
   }
 
-  const w = isMobile.value ? workW.value : Math.min(1040, Math.max(560, Math.round(viewport.w * 0.74)));
-  const h = isMobile.value
-    ? workH.value
-    : Math.min(760, Math.max(380, viewport.h - TOPBAR_H - DOCK_RESERVE - 20));
+  const availW = Math.max(360, workW.value - dockOffset.value);
+  const w = isMobile.value ? workW.value : Math.min(1040, Math.max(560, Math.round(availW * 0.8)));
+  const h = isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84));
   const step = spawnIndex.value % 6;
   spawnIndex.value += 1;
   const x = isMobile.value
     ? 0
-    : clamp(Math.round((viewport.w - w) / 2) + step * 26 - 64, 10, Math.max(10, viewport.w - w - 10));
-  const y = isMobile.value
-    ? 0
-    : clamp(26 + step * 24, 6, Math.max(6, workH.value - h - 12));
+    : clamp(
+        dockOffset.value + Math.round((availW - w) / 2) + step * 26 - 52,
+        dockOffset.value,
+        Math.max(dockOffset.value, viewport.w - w - 10),
+      );
+  const y = isMobile.value ? 0 : clamp(18 + step * 22, 6, Math.max(6, workH.value - h - 10));
 
   zTop.value += 1;
   windows.value.push({
@@ -173,7 +212,7 @@ function openApp(app: OSApp): void {
 }
 
 function openById(id: string): void {
-  const app = APPS.find((item) => item.id === id);
+  const app = appById(id);
   if (app) openApp(app);
 }
 
@@ -201,7 +240,7 @@ function toggleMaximize(win: OSWindow): void {
   win.x = 0;
   win.y = 0;
   win.w = workW.value;
-  win.h = Math.max(200, workH.value - 8);
+  win.h = Math.max(200, workH.value - 6);
   win.maximized = true;
 }
 
@@ -275,6 +314,36 @@ function onFrameLoad(win: OSWindow): void {
   }
 }
 
+function openOverview(): void {
+  panel.value = "";
+  overviewOpen.value = true;
+  query.value = "";
+  void nextTick(() => searchInput.value?.focus());
+}
+
+function closeOverview(): void {
+  overviewOpen.value = false;
+}
+
+function launch(app: OSApp): void {
+  closeOverview();
+  openApp(app);
+}
+
+function togglePanel(name: "system" | "clock"): void {
+  panel.value = panel.value === name ? "" : name;
+}
+
+function launchFromPanel(id: string): void {
+  panel.value = "";
+  openById(id);
+}
+
+function loginFromPanel(): void {
+  panel.value = "";
+  openLogin();
+}
+
 function cycleWallpaper(): void {
   wallpaperIndex.value = (wallpaperIndex.value + 1) % WALLPAPERS.length;
 }
@@ -282,6 +351,25 @@ function cycleWallpaper(): void {
 function tick(): void {
   const now = new Date();
   clockText.value = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  dateText.value = new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "long",
+  }).format(now);
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    if (overviewOpen.value) closeOverview();
+    else if (panel.value) panel.value = "";
+    return;
+  }
+  // 单独按 Super（Meta）键切换应用概览，贴近 GNOME 习惯
+  if (event.key === "Meta" && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    if (overviewOpen.value) closeOverview();
+    else openOverview();
+  }
 }
 
 let clockTimer: ReturnType<typeof setInterval> | undefined;
@@ -303,6 +391,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onPointerUp);
+  window.addEventListener("keydown", onKeydown);
   clockTimer = setInterval(tick, 15_000);
 });
 
@@ -312,6 +401,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerup", onPointerUp);
   window.removeEventListener("pointercancel", onPointerUp);
+  window.removeEventListener("keydown", onKeydown);
 });
 </script>
 
@@ -319,55 +409,22 @@ onBeforeUnmount(() => {
   <div class="os-root" data-pagefind-ignore>
     <div class="os-wallpaper" :style="wallpaperStyle" aria-hidden="true"></div>
 
-    <header class="os-menubar">
-      <div class="os-menubar__left">
-        <button class="os-brand" type="button" title="打开欢迎页" @click="openById('home')">
-          <span class="os-brand__glyph" aria-hidden="true">🪐</span>
-          <span class="os-brand__name">Weno's OS</span>
-        </button>
-        <button class="os-menubar__btn" type="button" @click="openById('articles')">文章</button>
-        <button class="os-menubar__btn" type="button" @click="openById('cards')">卡片</button>
-        <button class="os-menubar__btn" type="button" @click="openById('secret')">私密</button>
-      </div>
-      <div class="os-menubar__right">
-        <button class="os-menubar__btn" type="button" title="切换壁纸" @click="cycleWallpaper">壁纸</button>
-        <a class="os-menubar__btn" :href="withBase('/articles')">经典视图 ↗</a>
-        <span class="os-clock" aria-label="当前时间">{{ clockText }}</span>
-        <template v-if="ready">
-          <button v-if="!user" class="os-user os-user--guest" type="button" @click="openLogin()">
-            登录
-          </button>
-          <button v-else class="os-user" type="button" :title="`个人中心：${user.nick}`" @click="openById('profile')">
-            <img
-              v-if="user.avatarUrl"
-              class="os-user__avatar"
-              :src="user.avatarUrl"
-              alt=""
-              referrerpolicy="no-referrer"
-            />
-            <span v-else class="os-user__avatar os-user__avatar--text" aria-hidden="true">
-              {{ (user.nick || "?").slice(0, 1) }}
-            </span>
-            <span class="os-user__name">{{ user.nick }}</span>
-          </button>
-        </template>
-      </div>
-    </header>
-
+    <!-- 桌面快捷方式 -->
     <div class="os-desktop" aria-label="桌面快捷方式">
       <button
         v-for="app in desktopApps"
         :key="app.id"
-        class="os-icon"
+        class="os-desktop__icon"
         type="button"
         :title="`打开 ${app.name}`"
         @click="openApp(app)"
       >
-        <span class="os-icon__glyph" aria-hidden="true">{{ app.icon }}</span>
-        <span class="os-icon__label">{{ app.name }}</span>
+        <span class="os-desktop__glyph" aria-hidden="true">{{ app.icon }}</span>
+        <span class="os-desktop__label">{{ app.name }}</span>
       </button>
     </div>
 
+    <!-- 窗口层 -->
     <div class="os-windows">
       <section
         v-for="win in windows"
@@ -379,33 +436,44 @@ onBeforeUnmount(() => {
         @pointerdown="focusWindow(win)"
       >
         <header class="os-window__bar" @pointerdown="startDrag($event, win)" @dblclick="toggleMaximize(win)">
-          <span class="os-window__icon" aria-hidden="true">{{ win.icon }}</span>
-          <h2 class="os-window__title">{{ win.title }}</h2>
+          <span class="os-window__slot" aria-hidden="true"></span>
+          <h2 class="os-window__title">
+            <span class="os-window__icon" aria-hidden="true">{{ win.icon }}</span>
+            {{ win.title }}
+          </h2>
           <div class="os-window__controls">
             <button
-              class="os-dot os-dot--min"
+              class="os-win-btn"
               type="button"
               title="最小化"
               aria-label="最小化"
               @pointerdown.stop
               @click.stop="minimizeWindow(win)"
-            ></button>
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+            </button>
             <button
-              class="os-dot os-dot--max"
+              class="os-win-btn"
               type="button"
               :title="win.maximized ? '还原' : '最大化'"
               :aria-label="win.maximized ? '还原' : '最大化'"
               @pointerdown.stop
               @click.stop="toggleMaximize(win)"
-            ></button>
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="9" height="9" rx="1.4" />
+              </svg>
+            </button>
             <button
-              class="os-dot os-dot--close"
+              class="os-win-btn os-win-btn--close"
               type="button"
               title="关闭"
               aria-label="关闭"
               @pointerdown.stop
               @click.stop="closeWindow(win)"
-            ></button>
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
           </div>
         </header>
         <div class="os-window__body">
@@ -427,22 +495,136 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <!-- 左侧 Dock（Ubuntu Dock 风格） -->
     <nav class="os-dock" aria-label="Dock">
-      <template v-for="(app, index) in APPS" :key="app.id">
-        <span v-if="index > 0 && APPS[index - 1]!.group !== app.group" class="os-dock__sep" aria-hidden="true"></span>
-        <button
-          class="os-dock__item"
-          :class="{ 'is-running': isRunning(app.id) }"
-          type="button"
-          :title="app.name"
-          :aria-label="app.name"
-          @click="openApp(app)"
-        >
-          <span class="os-dock__glyph" aria-hidden="true">{{ app.icon }}</span>
-          <span class="os-dock__tip">{{ app.name }}</span>
-        </button>
-      </template>
+      <button
+        v-for="app in dockApps"
+        :key="app.id"
+        class="os-dock__item"
+        :class="{ 'is-running': isRunning(app.id) }"
+        type="button"
+        :title="app.name"
+        :aria-label="app.name"
+        @click="openApp(app)"
+      >
+        <span class="os-dock__glyph" aria-hidden="true">{{ app.icon }}</span>
+        <span class="os-dock__tip">{{ app.name }}</span>
+      </button>
+      <span class="os-dock__sep" aria-hidden="true"></span>
+      <button
+        class="os-dock__item os-dock__item--grid"
+        type="button"
+        title="显示应用程序"
+        aria-label="显示应用程序"
+        @click="openOverview()"
+      >
+        <span class="os-dock__glyph" aria-hidden="true">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="4" cy="4" r="1.2" />
+            <circle cx="8" cy="4" r="1.2" />
+            <circle cx="12" cy="4" r="1.2" />
+            <circle cx="4" cy="8" r="1.2" />
+            <circle cx="8" cy="8" r="1.2" />
+            <circle cx="12" cy="8" r="1.2" />
+            <circle cx="4" cy="12" r="1.2" />
+            <circle cx="8" cy="12" r="1.2" />
+            <circle cx="12" cy="12" r="1.2" />
+          </svg>
+        </span>
+        <span class="os-dock__tip">显示应用程序</span>
+      </button>
     </nav>
+
+    <!-- 顶部面板（GNOME Top Bar） -->
+    <header class="os-topbar">
+      <button class="os-topbar__item os-topbar__activities" type="button" @click="openOverview()">
+        活动
+      </button>
+      <button class="os-topbar__item os-topbar__clock" type="button" @click="togglePanel('clock')">
+        {{ clockText }}
+      </button>
+      <div class="os-topbar__tray">
+        <span class="os-topbar__icon" aria-hidden="true">🔊</span>
+        <span class="os-topbar__icon" aria-hidden="true">🔋</span>
+        <button class="os-topbar__item os-topbar__user" type="button" @click="togglePanel('system')">
+          <span class="os-topbar__name">{{ userLabel }}</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 顶部面板的下拉面板 -->
+    <div v-if="panel" class="os-panel-backdrop" @click="panel = ''"></div>
+    <div v-if="panel === 'clock'" class="os-panel os-panel--clock">
+      <div class="os-clock__date">{{ dateText }}</div>
+      <div class="os-clock__time">{{ clockText }}</div>
+    </div>
+    <div v-if="panel === 'system'" class="os-panel os-panel--system">
+      <div class="os-system__user">
+        <img
+          v-if="user?.avatarUrl"
+          class="os-system__avatar"
+          :src="user.avatarUrl"
+          alt=""
+          referrerpolicy="no-referrer"
+        />
+        <span v-else class="os-system__avatar os-system__avatar--text" aria-hidden="true">{{ userInitial }}</span>
+        <div class="os-system__meta">
+          <strong>{{ user ? user.nick : "未登录" }}</strong>
+          <small>{{ user ? user.email : "登录后可评论、写文章" }}</small>
+        </div>
+      </div>
+      <div class="os-system__actions">
+        <button v-if="!user" class="os-system__btn" type="button" @click="loginFromPanel()">登录</button>
+        <button v-else class="os-system__btn" type="button" @click="launchFromPanel('profile')">个人中心</button>
+        <button class="os-system__btn" type="button" @click="launchFromPanel('write')">写文章</button>
+        <button class="os-system__btn" type="button" @click="cycleWallpaper()">切换壁纸</button>
+        <button class="os-system__btn" type="button" @click="launchFromPanel('about')">关于本站</button>
+        <a class="os-system__btn" :href="withBase('/articles')">经典视图 ↗</a>
+        <a class="os-system__btn" :href="withBase('/feed.xml')" target="_blank" rel="noopener">RSS 订阅 ↗</a>
+        <a
+          class="os-system__btn"
+          href="https://github.com/doublenuo/Notes-Atlas"
+          target="_blank"
+          rel="noopener"
+        >
+          GitHub ↗
+        </a>
+      </div>
+    </div>
+
+    <!-- 全屏应用概览（活动 / 显示应用程序） -->
+    <Transition name="os-overview">
+      <div v-if="overviewOpen" class="os-overview" @click.self="closeOverview()">
+        <div class="os-overview__search">
+          <input
+            ref="searchInput"
+            v-model="query"
+            class="os-overview__input"
+            type="search"
+            placeholder="输入以搜索应用程序"
+            aria-label="搜索应用程序"
+            @keydown.esc.stop="closeOverview()"
+          />
+        </div>
+        <div v-if="filteredApps.length" class="os-overview__grid" @click.self="closeOverview()">
+          <button
+            v-for="app in filteredApps"
+            :key="app.id"
+            class="os-app"
+            type="button"
+            :title="app.name"
+            @click="launch(app)"
+          >
+            <span class="os-app__glyph" aria-hidden="true">{{ app.icon }}</span>
+            <span class="os-app__name">{{ app.name }}</span>
+            <span v-if="isRunning(app.id)" class="os-app__dot" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p v-else class="os-overview__empty">没有匹配「{{ query }}」的应用</p>
+        <p class="os-overview__hint">Esc 或点击空白处关闭 · 按 Super 键可随时打开/关闭</p>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -452,8 +634,8 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 40;
   overflow: hidden;
-  color: #fff;
-  font-family: var(--vp-font-family-base, system-ui, sans-serif);
+  color: #1f1f1f;
+  font-family: "Ubuntu", "Cantarell", var(--vp-font-family-base, system-ui, sans-serif);
   user-select: none;
 }
 
@@ -466,179 +648,352 @@ onBeforeUnmount(() => {
 .os-wallpaper::after {
   position: absolute;
   inset: 0;
-  background: radial-gradient(120% 90% at 50% 0%, rgba(10, 12, 20, 0.18), rgba(8, 10, 18, 0.62));
+  background: radial-gradient(120% 90% at 50% 0%, rgba(12, 8, 16, 0.12), rgba(10, 6, 14, 0.42));
   content: "";
 }
 
-/* 顶部菜单栏 */
-.os-menubar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  z-index: 400;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 44px;
-  padding: 0 12px;
-  background: rgba(20, 22, 30, 0.55);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(20px) saturate(1.4);
-}
-
-.os-menubar__left,
-.os-menubar__right {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.os-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.os-brand:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.os-brand__glyph {
-  font-size: 15px;
-}
-
-.os-menubar__btn {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.84);
-  font-size: 13px;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.os-menubar__btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-}
-
-.os-clock {
-  margin: 0 4px 0 8px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.os-user {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 160px;
-  padding: 3px 10px 3px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.os-user--guest {
-  padding: 4px 12px;
-}
-
-.os-user:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.os-user__avatar {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.os-user__avatar--text {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.24);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.os-user__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 桌面快捷方式 */
+/* ---------- 桌面快捷方式 ---------- */
 .os-desktop {
   position: absolute;
-  top: 56px;
+  top: 48px;
   left: 14px;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
-.os-icon {
+.os-desktop__icon {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 76px;
-  padding: 8px 4px;
+  width: 74px;
+  padding: 6px 4px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: #fff;
   cursor: pointer;
 }
 
-.os-icon:hover {
+.os-desktop__icon:hover {
   background: rgba(255, 255, 255, 0.16);
 }
 
-.os-icon__glyph {
+.os-desktop__glyph {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 22px;
   line-height: 1;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(6px);
 }
 
-.os-icon__label {
+.os-desktop__label {
   max-width: 100%;
   overflow: hidden;
   font-size: 12px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  line-height: 1.3;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 窗口层 */
+/* ---------- 顶部面板（GNOME Top Bar） ---------- */
+.os-topbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 8px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 12.5px;
+  backdrop-filter: blur(12px);
+}
+
+.os-topbar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.os-topbar__item:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.os-topbar__activities {
+  font-weight: 600;
+}
+
+.os-topbar__clock {
+  position: absolute;
+  left: 50%;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.os-topbar__tray {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.os-topbar__icon {
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.os-topbar__name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 顶部面板的下拉面板 ---------- */
+.os-panel-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 590;
+}
+
+.os-panel {
+  position: absolute;
+  top: 36px;
+  z-index: 620;
+  border-radius: 12px;
+  background: #fafafb;
+  box-shadow:
+    0 18px 46px -12px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  color: #1f1f1f;
+}
+
+.os-panel--clock {
+  left: 50%;
+  width: 240px;
+  padding: 16px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.os-clock__date {
+  color: #5e5c64;
+  font-size: 13px;
+}
+
+.os-clock__time {
+  margin-top: 4px;
+  font-size: 34px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.os-panel--system {
+  right: 8px;
+  width: 268px;
+  padding: 12px;
+}
+
+.os-system__user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 12px;
+  border-bottom: 1px solid #e3e2e6;
+}
+
+.os-system__avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.os-system__avatar--text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e3e2e6;
+  color: #3d3846;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.os-system__meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.os-system__meta strong {
+  font-size: 13.5px;
+}
+
+.os-system__meta small {
+  overflow: hidden;
+  color: #77767b;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.os-system__actions {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+}
+
+.os-system__btn {
+  display: block;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1f1f1f;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.os-system__btn:hover {
+  background: #e8e7eb;
+}
+
+/* ---------- 左侧 Dock（Ubuntu Dock） ---------- */
+.os-dock {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-height: calc(100vh - 60px);
+  padding: 8px 6px;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: rgba(24, 22, 28, 0.62);
+  box-shadow: 0 18px 44px -16px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px) saturate(1.4);
+  scrollbar-width: none;
+  transform: translateY(-50%);
+}
+
+.os-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.os-dock__sep {
+  flex: none;
+  width: 28px;
+  height: 1px;
+  margin: 2px 0;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.os-dock__item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  transition:
+    transform 0.14s ease,
+    background 0.14s ease;
+}
+
+.os-dock__item:hover {
+  background: rgba(255, 255, 255, 0.24);
+  transform: scale(1.08);
+}
+
+.os-dock__item.is-running::before {
+  position: absolute;
+  left: -4px;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: #f6d32d;
+  content: "";
+}
+
+.os-dock__glyph {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.os-dock__item--grid .os-dock__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.os-dock__item--grid svg {
+  width: 20px;
+  height: 20px;
+  fill: #e8e6ea;
+}
+
+.os-dock__tip {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 12px);
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgba(20, 18, 24, 0.92);
+  color: #fff;
+  font-size: 11.5px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(-4px);
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+
+.os-dock__item:hover .os-dock__tip,
+.os-dock__item:focus-visible .os-dock__tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* ---------- 窗口（Adwaita 浅色） ---------- */
 .os-windows {
   position: absolute;
   inset: 0;
@@ -651,27 +1006,26 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 14px;
-  background: var(--vp-c-bg, #fff);
+  border-radius: 12px;
+  background: #fff;
   box-shadow:
-    0 30px 70px -20px rgba(0, 0, 0, 0.55),
+    0 24px 60px -18px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(0, 0, 0, 0.08);
-  color: var(--vp-c-text-1, #1f2328);
+  color: #1f1f1f;
   pointer-events: auto;
-  animation: os-window-in 0.18s ease-out;
-  transition: box-shadow 0.15s ease;
+  animation: os-window-in 0.16s ease-out;
 }
 
 .os-window.is-dragging {
   box-shadow:
-    0 40px 90px -20px rgba(0, 0, 0, 0.6),
+    0 34px 80px -18px rgba(0, 0, 0, 0.58),
     0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
 @keyframes os-window-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(10px);
+    transform: scale(0.98) translateY(8px);
   }
   to {
     opacity: 1;
@@ -680,14 +1034,14 @@ onBeforeUnmount(() => {
 }
 
 .os-window__bar {
-  display: flex;
+  display: grid;
   flex: none;
+  grid-template-columns: 86px minmax(0, 1fr) 86px;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 10px 0 14px;
-  background: var(--vp-c-bg-soft, #f4f4f6);
-  border-bottom: 1px solid var(--vp-c-divider, #e5e5ea);
+  height: 46px;
+  padding: 0 8px;
+  background: #ebebed;
+  border-bottom: 1px solid #d8d7dc;
   cursor: grab;
   touch-action: none;
 }
@@ -696,60 +1050,79 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
-.os-window__icon {
-  font-size: 14px;
-  line-height: 1;
+.os-window__slot {
+  height: 100%;
 }
 
 .os-window__title {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.os-window__controls {
-  display: flex;
-  gap: 7px;
+.os-window__icon {
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
 }
 
-.os-dot {
-  width: 12px;
-  height: 12px;
+.os-window__controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.os-win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: 50%;
+  background: #dcdcdf;
+  color: #3d3846;
   cursor: pointer;
-  opacity: 0.9;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
-.os-dot:hover {
-  opacity: 1;
-  filter: brightness(1.1);
+.os-win-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.7;
 }
 
-.os-dot--min {
-  background: #f7c948;
+.os-win-btn:hover {
+  background: #c8c7cc;
+  color: #1f1f1f;
 }
 
-.os-dot--max {
-  background: #4cd964;
-}
-
-.os-dot--close {
-  background: #ff5f57;
+.os-win-btn--close:hover {
+  background: #e01b24;
+  color: #fff;
 }
 
 .os-window__body {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: var(--vp-c-bg, #fff);
+  background: #fff;
 }
 
 .os-frame {
@@ -775,113 +1148,134 @@ onBeforeUnmount(() => {
   bottom: 4px;
   width: 8px;
   height: 8px;
-  border-right: 2px solid var(--vp-c-text-3, #999);
-  border-bottom: 2px solid var(--vp-c-text-3, #999);
+  border-right: 2px solid #a3a2a8;
+  border-bottom: 2px solid #a3a2a8;
   border-bottom-right-radius: 3px;
   content: "";
-  opacity: 0.55;
+  opacity: 0.7;
 }
 
-/* Dock */
-.os-dock {
+/* ---------- 全屏应用概览（活动 / 显示应用程序） ---------- */
+.os-overview {
   position: absolute;
-  bottom: 14px;
-  left: 50%;
-  z-index: 500;
+  inset: 0;
+  z-index: 700;
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  max-width: calc(100vw - 24px);
-  padding: 8px 10px;
-  overflow-x: auto;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 22px;
-  background: rgba(24, 26, 34, 0.55);
-  box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(22px) saturate(1.5);
-  scrollbar-width: none;
-  transform: translateX(-50%);
+  flex-direction: column;
+  align-items: center;
+  padding: 56px 24px 24px;
+  background: rgba(18, 16, 24, 0.76);
+  backdrop-filter: blur(22px) saturate(1.3);
+  color: #fff;
 }
 
-.os-dock::-webkit-scrollbar {
-  display: none;
+.os-overview__search {
+  width: min(420px, 86vw);
 }
 
-.os-dock__sep {
-  flex: none;
-  align-self: center;
-  width: 1px;
-  height: 30px;
-  margin: 0 4px;
-  background: rgba(255, 255, 255, 0.18);
+.os-overview__input {
+  width: 100%;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
 }
 
-.os-dock__item {
+.os-overview__input::placeholder {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.os-overview__input:focus {
+  border-color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.os-overview__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 14px 12px;
+  width: min(880px, 92vw);
+  max-height: calc(100vh - 220px);
+  margin-top: 28px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.os-app {
   position: relative;
   display: flex;
-  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.os-app:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.os-app__glyph {
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition:
-    transform 0.16s ease,
-    background 0.16s ease;
-}
-
-.os-dock__item:hover {
-  background: rgba(255, 255, 255, 0.22);
-  transform: translateY(-6px) scale(1.12);
-}
-
-.os-dock__item:active {
-  transform: translateY(-2px) scale(1.02);
-}
-
-.os-dock__glyph {
-  font-size: 20px;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 30px;
   line-height: 1;
 }
 
-.os-dock__item.is-running::after {
-  position: absolute;
-  bottom: -6px;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #fff;
-  content: "";
-  transform: translateX(-50%);
-}
-
-.os-dock__tip {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(16, 18, 24, 0.92);
-  color: #fff;
-  font-size: 11px;
+.os-app__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-align: center;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%) translateY(4px);
-  transition:
-    opacity 0.14s ease,
-    transform 0.14s ease;
 }
 
-.os-dock__item:hover .os-dock__tip,
-.os-dock__item:focus-visible .os-dock__tip {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
+.os-app__dot {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f6d32d;
+}
+
+.os-overview__empty {
+  margin: 40px 0 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+}
+
+.os-overview__hint {
+  margin: auto 0 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+
+.os-overview-enter-active,
+.os-overview-leave-active {
+  transition: opacity 0.16s ease;
+}
+
+.os-overview-enter-from,
+.os-overview-leave-to {
+  opacity: 0;
 }
 
 /* 桌面页禁用页面滚动（桌面自带全屏容器） */
@@ -889,15 +1283,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+/* ---------- 移动端 ---------- */
 @media (max-width: 820px) {
-  .os-brand__name,
-  .os-menubar__left .os-menubar__btn,
-  .os-user__name {
+  .os-topbar__activities,
+  .os-topbar__name,
+  .os-topbar__icon {
     display: none;
   }
 
   .os-desktop {
-    top: 52px;
+    top: 44px;
     right: 10px;
     left: 10px;
     flex-direction: row;
@@ -905,15 +1300,53 @@ onBeforeUnmount(() => {
     gap: 2px;
   }
 
-  .os-icon {
-    width: 68px;
-    padding: 6px 2px;
+  .os-desktop__icon {
+    width: 66px;
+    padding: 5px 2px;
   }
 
-  .os-icon__glyph {
-    width: 40px;
-    height: 40px;
-    font-size: 21px;
+  .os-desktop__glyph {
+    width: 38px;
+    height: 38px;
+    font-size: 20px;
+  }
+
+  .os-dock {
+    top: auto;
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    flex-direction: row;
+    max-height: none;
+    padding: 6px 8px;
+    transform: none;
+  }
+
+  .os-dock__item {
+    width: 38px;
+    height: 38px;
+  }
+
+  .os-dock__glyph {
+    font-size: 19px;
+  }
+
+  .os-dock__item.is-running::before {
+    top: -4px;
+    left: 50%;
+    width: 18px;
+    height: 3px;
+    transform: translateX(-50%);
+  }
+
+  .os-dock__sep {
+    width: 1px;
+    height: 26px;
+    margin: 0 2px;
+  }
+
+  .os-dock__tip {
+    display: none;
   }
 
   .os-window {
@@ -925,24 +1358,14 @@ onBeforeUnmount(() => {
     cursor: default;
   }
 
-  .os-dock {
-    bottom: 8px;
-    gap: 2px;
-    padding: 6px 8px;
-    border-radius: 18px;
+  .os-panel--system {
+    right: 6px;
+    left: 6px;
+    width: auto;
   }
 
-  .os-dock__item {
-    width: 36px;
-    height: 36px;
-  }
-
-  .os-dock__glyph {
-    font-size: 18px;
-  }
-
-  .os-dock__tip {
-    display: none;
+  .os-overview {
+    padding-top: 48px;
   }
 }
 </style>

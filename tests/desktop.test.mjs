@@ -50,13 +50,15 @@ test("iframe 内嵌模式：head 内联脚本 + os-embed 隐藏站点外壳", ()
   assert.ok(css.includes(".VPContent"), "内容区应铺满窗口");
 });
 
-test("DesktopOS：桌面、菜单栏、Dock、可拖拽窗口与 iframe 内容", () => {
+test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita 窗口 + 应用概览）", () => {
   const os = read(".vitepress/theme/components/DesktopOS.vue");
   for (const token of [
-    "os-menubar",
-    "os-desktop",
+    "os-topbar",
+    "os-topbar__activities",
     "os-dock",
+    "os-desktop",
     "os-window",
+    "os-win-btn",
     "os-frame",
     "<iframe",
     "startDrag",
@@ -67,9 +69,20 @@ test("DesktopOS：桌面、菜单栏、Dock、可拖拽窗口与 iframe 内容",
     "closeWindow",
     "wallpaper",
     "isMobile",
+    // 全屏应用概览 + 搜索
+    "os-overview",
+    "os-overview__input",
+    "filteredApps",
+    "searchInput",
+    "显示应用程序",
   ]) {
     assert.ok(os.includes(token), `组件应包含 ${token}`);
   }
+
+  assert.ok(os.includes("活动"), "顶栏应有「活动」入口（GNOME Top Bar）");
+  assert.ok(!os.includes("os-menubar"), "旧的 macOS 式顶部菜单栏应已移除");
+  assert.ok(os.includes("Meta"), "支持按 Super/Meta 键切换应用概览");
+  assert.ok(os.includes("Adwaita"), "窗口为 Adwaita 浅色风格");
 
   // Dock 覆盖主要入口
   for (const url of [
