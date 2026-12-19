@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { withBase } from "vitepress";
 import { usePosts } from "vitepress-theme-teek";
 import { toList } from "../../plugins/knowledgeCardsCore.js";
+import { desktopRelPath } from "../desktop/paths";
 import { useAuth } from "../auth/useAuth";
 
 /**
@@ -139,7 +140,7 @@ function uniqueName(used: Set<string>, name: string): string {
 
 const EXCLUDED_PREFIXES = ["@pages/", "06.知识卡片/", "superpowers/", "404.private/", "public/", ".vitepress/"];
 const isArticlePost = (post: { relativePath?: string }): boolean => {
-  const rel = String(post.relativePath ?? "").replace(/^\/+/, "");
+  const rel = desktopRelPath(post.relativePath);
   if (!rel || rel === "index.md" || rel === "home.md" || rel.endsWith("README.md")) return false;
   return !EXCLUDED_PREFIXES.some((prefix) => rel.startsWith(prefix));
 };
@@ -171,7 +172,7 @@ const vfs = computed<DirEntry>(() => {
   const sectionDirs = new Map<string, DirEntry>();
   const sectionUsed = new Map<string, Set<string>>();
   for (const post of list.filter(isArticlePost)) {
-    const rel = String(post.relativePath ?? "").replace(/^\/+/, "");
+    const rel = desktopRelPath(post.relativePath);
     const top = rel.split("/")[0] ?? "";
     const section = SECTION_MAP[top] ?? "其他";
     let target = sectionDirs.get(section);
@@ -198,7 +199,7 @@ const vfs = computed<DirEntry>(() => {
   const cardDirs = new Map<string, DirEntry>();
   const cardUsed = new Map<string, Set<string>>();
   for (const post of list) {
-    const rel = String(post.relativePath ?? "").replace(/^\/+/, "");
+    const rel = desktopRelPath(post.relativePath);
     if (!rel.startsWith("06.知识卡片/") || rel.endsWith("README.md")) continue;
     const loader = rawModules[`/${rel}`];
     if (!loader) continue;

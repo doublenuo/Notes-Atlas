@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DOCS } from "./helpers.mjs";
 import { collectPages } from "../docs/.vitepress/permalinks.ts";
+import { desktopRelPath } from "../docs/.vitepress/theme/desktop/paths.ts";
 
 const read = (rel) => readFileSync(join(DOCS, rel), "utf8");
 
@@ -306,6 +307,30 @@ test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅�
 
   const icon = read(".vitepress/theme/components/OsAppIcon.vue");
   assert.ok(icon.includes("files:") && icon.includes("reader:"), "图标表应含文件与阅读器图标");
+});
+
+test("desktopRelPath：Teek 的 relativePath（带前导斜杠、缺 .md）能对上 glob key", () => {
+  // Teek posts 里真实形态：/01.组会材料/0000.目录（无 .md）
+  assert.equal(desktopRelPath("/01.组会材料/0000.目录"), "01.组会材料/0000.目录.md");
+  assert.equal(desktopRelPath("01.组会材料/0000.目录.md"), "01.组会材料/0000.目录.md");
+  assert.equal(desktopRelPath("@pages/about"), "@pages/about.md");
+  assert.equal(desktopRelPath("@pages/about.md"), "@pages/about.md");
+  assert.equal(desktopRelPath(""), "");
+  assert.equal(desktopRelPath(undefined), "");
+
+  // 四个读文章的桌面组件都必须走它，否则 /${relativePath} 对不上 import.meta.glob 的 key
+  for (const file of [
+    "DesktopFileManager.vue",
+    "DesktopReaderWindow.vue",
+    "DesktopArticleWindow.vue",
+    "TerminalWindow.vue",
+  ]) {
+    const src = read(`.vitepress/theme/components/${file}`);
+    assert.ok(src.includes("desktopRelPath"), `${file} 应使用 desktopRelPath 归一化路径`);
+  }
+  const reader = read(".vitepress/theme/components/DesktopReaderWindow.vue");
+  assert.ok(reader.includes("pageModules[`/${rel}`]"), "阅读器按归一化路径查 md 组件");
+  assert.ok(reader.includes("desktopRelPath(item.relativePath) === relPath.value"), "post 匹配也走归一化");
 });
 
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {

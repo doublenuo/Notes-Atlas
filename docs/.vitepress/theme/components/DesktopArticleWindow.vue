@@ -3,6 +3,7 @@ import { computed, ref, type Component } from "vue";
 import { withBase } from "vitepress";
 import { usePosts } from "vitepress-theme-teek";
 import { toList } from "../../plugins/knowledgeCardsCore.js";
+import { desktopRelPath } from "../desktop/paths";
 
 /**
  * 桌面窗口里的「文章」应用（文章清单 / 组会材料 / 学习笔记 / 工具与资源 / 归档 / 分类 / 标签）：
@@ -36,7 +37,7 @@ const pageModules = import.meta.glob(
 ) as Record<string, () => Promise<{ default: Component }>>;
 
 const EXCLUDED_PREFIXES = ["06.知识卡片/", "@pages/", "superpowers/", "404.private/", "public/", ".vitepress/"];
-const relOf = (post: Post) => String(post.relativePath ?? "").replace(/^\/+/, "");
+const relOf = (post: Post) => desktopRelPath(post.relativePath);
 
 const isArticle = (post: Post) => {
   const rel = relOf(post);

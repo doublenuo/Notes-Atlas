@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { usePosts } from "vitepress-theme-teek";
 import { toList } from "../../plugins/knowledgeCardsCore.js";
+import { desktopRelPath } from "../desktop/paths";
 
 /**
  * 文件管理器（GNOME Files / Nautilus 风格）：
@@ -49,7 +50,7 @@ const SECTION_MAP: Record<string, string> = {
 };
 const EXCLUDED_PREFIXES = ["@pages/", "06.知识卡片/", "superpowers/", "404.private/", "public/", ".vitepress/"];
 
-const relOf = (post: Post) => String(post.relativePath ?? "").replace(/^\/+/, "");
+const relOf = (post: Post) => desktopRelPath(post.relativePath);
 const isArticle = (post: Post) => {
   const rel = relOf(post);
   if (!rel || rel === "index.md" || rel === "home.md" || rel.endsWith("README.md")) return false;

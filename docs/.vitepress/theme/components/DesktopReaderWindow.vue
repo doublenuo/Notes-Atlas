@@ -3,6 +3,7 @@ import { computed, ref, watch, type Component } from "vue";
 import { withBase } from "vitepress";
 import { usePosts } from "vitepress-theme-teek";
 import { toList } from "../../plugins/knowledgeCardsCore.js";
+import { desktopRelPath } from "../desktop/paths";
 
 /**
  * 阅读器窗口（GNOME 阅读器 / 文档查看器风格）：
@@ -29,15 +30,16 @@ const component = ref<Component | null>(null);
 const error = ref("");
 const loading = ref(false);
 
+const relPath = computed(() => desktopRelPath(props.relPath));
 const post = computed<Post | undefined>(() => {
   const list = (posts.value?.sortPostsByDate ?? []) as Post[];
-  return list.find((item) => String(item.relativePath ?? "").replace(/^\/+/, "") === props.relPath);
+  return list.find((item) => desktopRelPath(item.relativePath) === relPath.value);
 });
 
-const title = computed(() => post.value?.title || props.relPath?.split("/").pop() || "阅读器");
+const title = computed(() => post.value?.title || relPath.value.split("/").pop() || "阅读器");
 
 watch(
-  () => props.relPath,
+  relPath,
   async (rel) => {
     component.value = null;
     error.value = "";
