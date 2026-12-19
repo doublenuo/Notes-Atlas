@@ -254,6 +254,60 @@ test("桌面接入终端：Dock / 概览 / Ctrl+Alt+T / 图标 / 桌面能力注
   assert.ok(icon.includes("terminal:"), "图标表应含终端图标");
 });
 
+test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅读器窗口", () => {
+  const fm = read(".vitepress/theme/components/DesktopFileManager.vue");
+  for (const token of [
+    "usePosts",
+    'kind: "dir"',
+    'kind: "file"',
+    "fm__grid",
+    "fm__glyph",
+    "crumbs",
+    "fm__crumb",
+    "fm__sidebar",
+    "fm__search",
+    "navigate",
+    "goBack",
+    "goUp",
+    "open-article",
+    'emit("open-article"',
+    "SECTION_MAP",
+    "知识卡片",
+    "pages",
+  ]) {
+    assert.ok(fm.includes(token), `文件管理器应包含 ${token}`);
+  }
+  // 文件夹图标 + 文档图标（内联 SVG）
+  assert.ok(fm.includes('viewBox="0 0 48 48"'), "应用 48px 图标");
+  assert.ok(fm.includes("#62a0ea") && fm.includes("#99c1f1"), "文件夹图标用 Adwaita 蓝");
+  assert.ok(fm.includes("stroke=\"#3584e4\""), "文档图标带蓝色文字线");
+  assert.ok(!fm.includes("<iframe"), "文件管理器不使用 iframe");
+
+  const reader = read(".vitepress/theme/components/DesktopReaderWindow.vue");
+  for (const token of [
+    "import.meta.glob",
+    "component :is",
+    "在页面中打开",
+    "toList",
+    "frontmatter?.categories",
+    "usePosts",
+  ]) {
+    assert.ok(reader.includes(token), `阅读器应包含 ${token}`);
+  }
+  assert.ok(!reader.includes("<iframe"), "阅读器不使用 iframe");
+
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  assert.ok(os.includes('id: "files", name: "文件"'), "应用清单应含「文件」");
+  assert.ok(os.includes("DesktopFileManager.vue"), "APP_WINDOWS 应接入文件管理器");
+  assert.ok(os.includes("DesktopReaderWindow.vue"), "APP_WINDOWS 应接入阅读器");
+  assert.ok(os.includes("function openReader("), "应有 openReader 打开阅读器窗口");
+  assert.ok(os.includes("payload?: { relPath?: string }"), "窗口应携带阅读文章路径");
+  assert.ok(os.includes("openArticle"), "文件管理器点击文章应转到阅读器");
+
+  const icon = read(".vitepress/theme/components/OsAppIcon.vue");
+  assert.ok(icon.includes("files:") && icon.includes("reader:"), "图标表应含文件与阅读器图标");
+});
+
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
   for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
     const src = read(`.vitepress/theme/components/${file}`);

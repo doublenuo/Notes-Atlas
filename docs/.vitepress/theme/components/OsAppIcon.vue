@@ -178,6 +178,17 @@ const ICONS: Record<string, IconSpec> = {
       <circle cx="16" cy="32" r="3" fill="#fff"/>
       <path d="M15 21a12 12 0 0 1 12 12M15 12.5a20.5 20.5 0 0 1 20.5 20.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>`,
   },
+  files: {
+    bg: "#3584e4",
+    body: `
+      <path d="M11 17.6A2.6 2.6 0 0 1 13.6 15h6.6l2.8 3.2h11.4A2.6 2.6 0 0 1 37 20.8V32a2.6 2.6 0 0 1-2.6 2.6H13.6A2.6 2.6 0 0 1 11 32z" fill="#fff"/>`,
+  },
+  reader: {
+    bg: "#2190a4",
+    body: `
+      <path d="M8 24c4.5-7 10-10.5 16-10.5S35.5 17 40 24c-4.5 7-10 10.5-16 10.5S12.5 31 8 24z" fill="#fff"/>
+      <circle cx="24" cy="24" r="4.8" fill="#2190a4"/>`,
+  },
   terminal: {
     bg: "#300a24",
     body: `

@@ -43,6 +43,7 @@ const APPS: OSApp[] = [
   { id: "guestbook", name: "留言板", icon: "💬", url: "/guestbook", group: "life" },
   { id: "contact", name: "友链", icon: "🤝", url: "/contact", group: "life" },
   // 系统
+  { id: "files", name: "文件", icon: "📁", url: "", group: "system" },
   { id: "home", name: "欢迎", icon: "🪐", url: "/home", group: "system" },
   { id: "about", name: "关于本站", icon: "🏛️", url: "/about", group: "system" },
   { id: "author", name: "关于作者", icon: "👤", url: "/author", group: "system" },
@@ -66,9 +67,10 @@ const APPS: OSApp[] = [
 ];
 
 /** 桌面快捷方式（左上角） */
-const DESKTOP_APP_IDS = ["home", "articles", "cards", "secret", "moments", "projects"];
+const DESKTOP_APP_IDS = ["files", "home", "articles", "cards", "secret", "moments", "projects"];
 /** 左侧 Dock（Ubuntu Dock 风格：常用应用竖向排列，底部另有「显示应用程序」） */
 const DOCK_APP_IDS = [
+  "files",
   "home",
   "articles",
   "terminal",
@@ -100,6 +102,8 @@ const ReviewWindow = defineAsyncComponent(() => import("./YearReviewPage.vue"));
 const GuestbookWindow = defineAsyncComponent(() => import("./GuestbookPage.vue"));
 const FriendLinksWindow = defineAsyncComponent(() => import("./FriendLinksPage.vue"));
 const TerminalWindow = defineAsyncComponent(() => import("./TerminalWindow.vue"));
+const DesktopFileManagerWindow = defineAsyncComponent(() => import("./DesktopFileManager.vue"));
+const DesktopReaderWindowComp = defineAsyncComponent(() => import("./DesktopReaderWindow.vue"));
 
 /** 朋友圈页面的封面与签名（原来写在 @pages/momentsPage.md 的 frontmatter 里） */
 const MOMENTS_SIGNATURE = "零星的岛屿也能找到海";
@@ -147,6 +151,9 @@ const APP_WINDOWS: Record<string, WindowContent> = {
   disclaimer: { component: DesktopPageWindow, props: { path: "/@pages/disclaimer.md" } },
   donate: { component: DesktopPageWindow, props: { path: "/@pages/donate.md" } },
   terminal: { component: TerminalWindow, syncTitle: true },
+  files: { component: DesktopFileManagerWindow },
+  // 阅读器不是 Dock 应用：由文件管理器点击文章后按需打开（窗口 id 固定为 reader，可切换文章）
+  reader: { component: DesktopReaderWindowComp },
 };
 
 function windowContent(win: OSWindow): WindowContent {
@@ -161,6 +168,9 @@ function windowProps(win: OSWindow): Record<string, unknown> {
     props.listWindows = () =>
       windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
   }
+  if (win.id === "reader") {
+    props.relPath = win.payload?.relPath ?? "";
+  }
   return props;
 }
 
@@ -173,6 +183,10 @@ function windowListeners(win: OSWindow): Record<string, unknown> {
   }
   if (win.id === "home") {
     listeners.open = (id: string) => openById(id);
+  }
+  if (win.id === "files") {
+    listeners.openArticle = (payload: { relPath: string; title: string }) =>
+      openReader(payload.relPath, payload.title);
   }
   if (win.id === "terminal") {
     listeners.openApp = (id: string) => openById(id);
@@ -211,6 +225,8 @@ interface OSWindow {
   id: string;
   title: string;
   icon: string;
+  /** 阅读器窗口携带的文章路径（relPath） */
+  payload?: { relPath?: string };
   x: number;
   y: number;
   w: number;
@@ -261,6 +277,40 @@ const appSrc = (app: OSApp) => (isExternal(app) ? app.url : withBase(app.url));
 
 function isRunning(appId: string): boolean {
   return windows.value.some((win) => win.id === appId);
+}
+
+/** 打开阅读器窗口并加载指定文章；已有阅读器窗口时复用它切换到新文章 */
+function openReader(relPath: string, title: string): void {
+  const existing = windows.value.find((win) => win.id === "reader");
+  if (existing) {
+    existing.payload = { relPath };
+    existing.title = title || "阅读器";
+    existing.minimized = false;
+    focusWindow(existing);
+    return;
+  }
+  const availW = Math.max(360, workW.value);
+  const w = isMobile.value ? workW.value : Math.min(920, Math.max(520, Math.round(availW * 0.68)));
+  const h = isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84));
+  const step = spawnIndex.value % 6;
+  spawnIndex.value += 1;
+  zTop.value += 1;
+  windows.value.push({
+    id: "reader",
+    title: title || "阅读器",
+    icon: "📖",
+    payload: { relPath },
+    x: isMobile.value
+      ? 0
+      : clamp(Math.round((availW - w) / 2) + step * 26 - 40, 10, Math.max(10, viewport.w - w - 10)),
+    y: isMobile.value ? 0 : clamp(18 + step * 22, 6, Math.max(6, workH.value - h - 10)),
+    w,
+    h,
+    z: zTop.value,
+    minimized: false,
+    maximized: false,
+    prev: null,
+  });
 }
 
 /** 当前聚焦窗口：z 最大的未最小化窗口 */
