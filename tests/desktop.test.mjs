@@ -156,6 +156,44 @@ test("Dock 默认在底部居中（横向排列）", () => {
   assert.ok(!os.includes("dockOffset"), "窗口默认位置不再为左侧 Dock 让位");
 });
 
+test("图标：统一用 Yaru/Adwaita 风格的 SVG（OsAppIcon），不再依赖 emoji", () => {
+  const icon = read(".vitepress/theme/components/OsAppIcon.vue");
+  for (const token of ["viewBox=\"0 0 48 48\"", "ICONS", "articles", "cards", "secret", "github", "write"]) {
+    assert.ok(icon.includes(token), `图标组件应包含 ${token}`);
+  }
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  assert.ok(os.includes('import OsAppIcon from "./OsAppIcon.vue"'), "桌面应引入图标组件");
+  for (const slot of ["os-desktop__glyph", "os-dock__glyph", "os-app__glyph", "os-window__icon"]) {
+    const re = new RegExp(`<OsAppIcon class="${slot}"`);
+    assert.ok(re.test(os), `${slot} 应换成 OsAppIcon`);
+  }
+  assert.ok(!os.includes("{{ app.icon }}"), "Dock/桌面/概览不应再用 emoji 字段");
+  assert.ok(!os.includes("🔊") && !os.includes("🔋"), "顶栏托盘应换成 SVG 图标");
+});
+
+test("快捷键与窗口行为：GNOME 风格", () => {
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  for (const token of [
+    "activateApp",
+    "focusedWindow",
+    "cycleWindow",
+    "/^[1-9]$/",
+    "Super+",
+    "F4",
+    'key === "`"',
+    "ArrowUp",
+    "ArrowDown",
+    'key.toLowerCase() === "h"',
+    "is-active",
+  ]) {
+    assert.ok(os.includes(token), `应实现 ${token}`);
+  }
+  // Adwaita 失焦窗口样式
+  assert.ok(os.includes(".os-window:not(.is-active)"), "失焦窗口标题栏应变浅");
+  // Dock 点击行为：已聚焦则最小化
+  assert.ok(os.includes("focusedWindow.value?.id === existing.id"), "点击已聚焦的 Dock 应用应最小化");
+});
+
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
   for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
     const src = read(`.vitepress/theme/components/${file}`);

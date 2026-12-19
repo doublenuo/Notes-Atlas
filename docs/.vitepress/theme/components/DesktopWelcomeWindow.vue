@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { withBase } from "vitepress";
 import { useAuth } from "../auth/useAuth";
+import OsAppIcon from "./OsAppIcon.vue";
 
 /**
  * 桌面「欢迎」应用：替代原来的站点首页（hero + 书摘），给出问候与快捷入口。
@@ -20,12 +21,12 @@ const greeting = computed(() => {
 });
 
 const shortcuts = [
-  { id: "articles", label: "文章清单", icon: "📄" },
-  { id: "cards", label: "知识卡片", icon: "🃏" },
-  { id: "secret", label: "私密文档", icon: "🔒" },
-  { id: "moments", label: "朋友圈", icon: "💭" },
-  { id: "projects", label: "项目实践", icon: "🚀" },
-  { id: "write", label: "写文章", icon: "✍️" },
+  { id: "articles", label: "文章清单" },
+  { id: "cards", label: "知识卡片" },
+  { id: "secret", label: "私密文档" },
+  { id: "moments", label: "朋友圈" },
+  { id: "projects", label: "项目实践" },
+  { id: "write", label: "写文章" },
 ];
 </script>
 
@@ -42,7 +43,7 @@ const shortcuts = [
 
     <div class="ww__grid">
       <button v-for="item in shortcuts" :key="item.id" class="ww__card" type="button" @click="emit('open', item.id)">
-        <span class="ww__icon" aria-hidden="true">{{ item.icon }}</span>
+        <OsAppIcon class="ww__icon" :name="item.id" :size="24" aria-hidden="true" />
         <span class="ww__label">{{ item.label }}</span>
       </button>
     </div>
@@ -130,8 +131,7 @@ const shortcuts = [
 }
 
 .ww__icon {
-  font-size: 19px;
-  line-height: 1;
+  border-radius: 7px;
 }
 
 .ww__foot {

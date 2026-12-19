@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import type { Component } from "vue";
 import { withBase } from "vitepress";
 import { useAuth } from "../auth/useAuth";
+import OsAppIcon from "./OsAppIcon.vue";
 
 /**
  * Web 桌面（/，见 docs/index.md 的 desktop: true）—— GNOME / Ubuntu 风格（浅色 Adwaita）：
@@ -239,6 +240,39 @@ function isRunning(appId: string): boolean {
   return windows.value.some((win) => win.id === appId);
 }
 
+/** 当前聚焦窗口：z 最大的未最小化窗口 */
+const focusedWindow = computed<OSWindow | null>(() => {
+  const open = windows.value.filter((win) => !win.minimized);
+  if (!open.length) return null;
+  return open.reduce((top, win) => (win.z > top.z ? win : top), open[0]!);
+});
+
+/** 窗口切换（GNOME：Super+Tab / Super+`）——把最底层窗口提到最前 */
+function cycleWindow(): void {
+  const open = windows.value.filter((win) => !win.minimized).sort((a, b) => a.z - b.z);
+  if (open.length < 2) return;
+  focusWindow(open[0]!);
+}
+
+/** Dock 点击 / Super+数字：GNOME 行为 —— 未打开则启动，已打开则聚焦，已聚焦则最小化 */
+function activateApp(app: OSApp): void {
+  if (isExternal(app)) {
+    window.open(appSrc(app), "_blank", "noopener,noreferrer");
+    return;
+  }
+  const existing = windows.value.find((win) => win.id === app.id);
+  if (!existing) {
+    openApp(app);
+    return;
+  }
+  if (existing.minimized) {
+    focusWindow(existing);
+    return;
+  }
+  if (focusedWindow.value?.id === existing.id) minimizeWindow(existing);
+  else focusWindow(existing);
+}
+
 function focusWindow(win: OSWindow): void {
   if (win.minimized) win.minimized = false;
   zTop.value += 1;
@@ -414,16 +448,73 @@ function tick(): void {
   }).format(now);
 }
 
+/** GNOME 风格快捷键（浏览器里 Alt+Tab / Super+Tab 可能被系统占用，故另支持 Super+`） */
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
+  const key = event.key;
+  const meta = event.metaKey; // Super 键
+  const alt = event.altKey;
+
+  if (key === "Escape") {
     if (overviewOpen.value) closeOverview();
     else if (panel.value) panel.value = "";
     return;
   }
-  // 单独按 Super（Meta）键切换应用概览，贴近 GNOME 习惯
-  if (event.key === "Meta" && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+  // 单独按 Super（Meta）：切换应用概览（GNOME Activities）
+  if (key === "Meta" && !event.ctrlKey && !alt && !event.shiftKey) {
     if (overviewOpen.value) closeOverview();
     else openOverview();
+    return;
+  }
+  if (event.ctrlKey) return;
+
+  // Super + 1..9：启动 / 聚焦 Dock 上第 N 个应用
+  if (meta && !alt && /^[1-9]$/.test(key)) {
+    const app = dockApps[Number(key) - 1];
+    if (app) {
+      event.preventDefault();
+      activateApp(app);
+    }
+    return;
+  }
+  if (meta && !alt) {
+    const win = focusedWindow.value;
+    // Super+H 最小化当前窗口
+    if (key.toLowerCase() === "h") {
+      if (win) {
+        event.preventDefault();
+        minimizeWindow(win);
+      }
+      return;
+    }
+    // Super+↑ 最大化 / Super+↓ 还原
+    if (key === "ArrowUp") {
+      if (win) {
+        event.preventDefault();
+        if (!win.maximized) toggleMaximize(win);
+      }
+      return;
+    }
+    if (key === "ArrowDown") {
+      if (win) {
+        event.preventDefault();
+        if (win.maximized) toggleMaximize(win);
+      }
+      return;
+    }
+  }
+  // Alt+F4 关闭当前窗口
+  if (alt && key === "F4") {
+    const win = focusedWindow.value;
+    if (win) {
+      event.preventDefault();
+      closeWindow(win);
+    }
+    return;
+  }
+  // Super/Alt + `（或 Tab）切换窗口
+  if ((meta || alt) && (key === "`" || key === "Tab")) {
+    event.preventDefault();
+    cycleWindow();
   }
 }
 
@@ -474,7 +565,7 @@ onBeforeUnmount(() => {
         :title="`打开 ${app.name}`"
         @click="openApp(app)"
       >
-        <span class="os-desktop__glyph" aria-hidden="true">{{ app.icon }}</span>
+        <OsAppIcon class="os-desktop__glyph" :name="app.id" :size="40" aria-hidden="true" />
         <span class="os-desktop__label">{{ app.name }}</span>
       </button>
     </div>
@@ -486,14 +577,14 @@ onBeforeUnmount(() => {
         v-show="!win.minimized"
         :key="win.id"
         class="os-window"
-        :class="{ 'is-max': win.maximized, 'is-dragging': drag.id === win.id }"
+        :class="{ 'is-max': win.maximized, 'is-dragging': drag.id === win.id, 'is-active': focusedWindow?.id === win.id }"
         :style="windowStyle(win)"
         @pointerdown="focusWindow(win)"
       >
         <header class="os-window__bar" @pointerdown="startDrag($event, win)" @dblclick="toggleMaximize(win)">
           <span class="os-window__slot" aria-hidden="true"></span>
           <h2 class="os-window__title">
-            <span class="os-window__icon" aria-hidden="true">{{ win.icon }}</span>
+            <OsAppIcon class="os-window__icon" :name="win.id" :size="17" aria-hidden="true" />
             {{ win.title }}
           </h2>
           <div class="os-window__controls">
@@ -550,17 +641,19 @@ onBeforeUnmount(() => {
     <!-- 底部 Dock（水平居中） -->
     <nav class="os-dock" aria-label="Dock">
       <button
-        v-for="app in dockApps"
+        v-for="(app, index) in dockApps"
         :key="app.id"
         class="os-dock__item"
         :class="{ 'is-running': isRunning(app.id) }"
         type="button"
         :title="app.name"
         :aria-label="app.name"
-        @click="openApp(app)"
+        @click="activateApp(app)"
       >
-        <span class="os-dock__glyph" aria-hidden="true">{{ app.icon }}</span>
-        <span class="os-dock__tip">{{ app.name }}</span>
+        <OsAppIcon class="os-dock__glyph" :name="app.id" :size="42" aria-hidden="true" />
+        <span class="os-dock__tip">
+          {{ app.name }}<template v-if="index < 9"> · Super+{{ index + 1 }}</template>
+        </span>
       </button>
       <span class="os-dock__sep" aria-hidden="true"></span>
       <button
@@ -596,8 +689,21 @@ onBeforeUnmount(() => {
         {{ clockText }}
       </button>
       <div class="os-topbar__tray">
-        <span class="os-topbar__icon" aria-hidden="true">🔊</span>
-        <span class="os-topbar__icon" aria-hidden="true">🔋</span>
+        <svg class="os-topbar__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 6h2.4L8 3v10L4.4 10H2z" fill="currentColor" />
+          <path
+            d="M9.8 5.6a3.4 3.4 0 0 1 0 4.8M11.6 3.8a6 6 0 0 1 0 8.4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.2"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg class="os-topbar__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.4" y="5" width="11" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2" />
+          <rect x="2.8" y="6.4" width="7.2" height="3.2" rx=".8" fill="currentColor" />
+          <rect x="13.2" y="6.8" width="1.4" height="2.4" rx=".6" fill="currentColor" />
+        </svg>
         <button class="os-topbar__item os-topbar__user" type="button" @click="togglePanel('system')">
           <span class="os-topbar__name">{{ userLabel }}</span>
           <span aria-hidden="true">▾</span>
@@ -668,7 +774,7 @@ onBeforeUnmount(() => {
             :title="app.name"
             @click="launch(app)"
           >
-            <span class="os-app__glyph" aria-hidden="true">{{ app.icon }}</span>
+            <OsAppIcon class="os-app__glyph" :name="app.id" :size="56" aria-hidden="true" />
             <span class="os-app__name">{{ app.name }}</span>
             <span v-if="isRunning(app.id)" class="os-app__dot" aria-hidden="true"></span>
           </button>
@@ -734,17 +840,12 @@ onBeforeUnmount(() => {
 }
 
 .os-desktop__glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  font-size: 22px;
-  line-height: 1;
-  backdrop-filter: blur(6px);
+  transition: transform 0.14s ease;
+}
+
+.os-desktop__icon:hover .os-desktop__glyph {
+  transform: scale(1.06);
 }
 
 .os-desktop__label {
@@ -811,9 +912,10 @@ onBeforeUnmount(() => {
 }
 
 .os-topbar__icon {
-  font-size: 12px;
-  line-height: 1;
-  opacity: 0.9;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.92;
 }
 
 .os-topbar__name {
@@ -982,7 +1084,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.1);
+  background: transparent;
   cursor: pointer;
   transition:
     transform 0.14s ease,
@@ -990,8 +1092,8 @@ onBeforeUnmount(() => {
 }
 
 .os-dock__item:hover {
-  background: rgba(255, 255, 255, 0.24);
-  transform: scale(1.08);
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateY(-3px);
 }
 
 .os-dock__item.is-running::before {
@@ -1007,8 +1109,7 @@ onBeforeUnmount(() => {
 }
 
 .os-dock__glyph {
-  font-size: 22px;
-  line-height: 1;
+  border-radius: 11px;
 }
 
 .os-dock__item--grid .os-dock__glyph {
@@ -1076,6 +1177,21 @@ onBeforeUnmount(() => {
     0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
+/* Adwaita 失焦窗口：标题栏更浅、标题变灰 */
+.os-window:not(.is-active) {
+  box-shadow:
+    0 12px 30px -16px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(0, 0, 0, 0.07);
+}
+
+.os-window:not(.is-active) .os-window__bar {
+  background: #f3f3f5;
+}
+
+.os-window:not(.is-active) .os-window__title {
+  color: #5e5c64;
+}
+
 @keyframes os-window-in {
   from {
     opacity: 0;
@@ -1126,8 +1242,7 @@ onBeforeUnmount(() => {
 
 .os-window__icon {
   flex: none;
-  font-size: 13px;
-  line-height: 1;
+  border-radius: 5px;
 }
 
 .os-window__controls {
@@ -1275,16 +1390,12 @@ onBeforeUnmount(() => {
 }
 
 .os-app__glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  font-size: 30px;
-  line-height: 1;
+  border-radius: 14px;
+  transition: transform 0.14s ease;
+}
+
+.os-app:hover .os-app__glyph {
+  transform: scale(1.05);
 }
 
 .os-app__name {
@@ -1356,9 +1467,8 @@ onBeforeUnmount(() => {
   }
 
   .os-desktop__glyph {
-    width: 38px;
-    height: 38px;
-    font-size: 20px;
+    width: 38px !important;
+    height: 38px !important;
   }
 
   .os-dock {
