@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import type { Component } from "vue";
 import { withBase } from "vitepress";
 import { useAuth } from "../auth/useAuth";
 
@@ -8,8 +9,8 @@ import { useAuth } from "../auth/useAuth";
  *   顶部面板：左「活动」（含全屏应用概览与搜索）、中间时钟、右侧托盘/系统菜单
  *   左侧 Dock：常用应用竖向排列 + 底部「显示应用程序」
  *   窗口：Adwaita 浅色标题栏（标题居中、右上角最小化 / 最大化 / 关闭），可拖拽、缩放、双击最大化
- * 窗口内容用 iframe 加载站内页面（页内通过 window.self !== window.top 自动进入 os-embed 模式，
- * 隐藏站点导航/侧栏，只显示正文，见 theme/styles/os-embed.scss）。
+ * 窗口内容全部是原生 Vue 组件（文章清单/阅读、知识卡片、私密文档、在线编辑器、朋友圈、静态页面…），
+ * 不用 iframe —— 应用界面直接渲染在窗口里，状态与桌面共享同一份（见 APP_WINDOWS 映射表）。
  */
 
 type AppGroup = "content" | "life" | "system" | "link";
@@ -81,6 +82,85 @@ const appById = (id: string): OSApp | undefined => APPS.find((app) => app.id ===
 const desktopApps = DESKTOP_APP_IDS.map(appById).filter((app): app is OSApp => Boolean(app));
 const dockApps = DOCK_APP_IDS.map(appById).filter((app): app is OSApp => Boolean(app));
 
+/* ---------- 窗口内容：原生 Vue 组件（不用 iframe） ---------- */
+const DesktopWelcomeWindow = defineAsyncComponent(() => import("./DesktopWelcomeWindow.vue"));
+const DesktopArticleWindow = defineAsyncComponent(() => import("./DesktopArticleWindow.vue"));
+const DesktopPageWindow = defineAsyncComponent(() => import("./DesktopPageWindow.vue"));
+const KnowledgeCardsWindow = defineAsyncComponent(() => import("./KnowledgeCardsPage.vue"));
+const SecretDocsWindow = defineAsyncComponent(() => import("./SecretDocsPage.vue"));
+const WriteWindow = defineAsyncComponent(() => import("./WritePage.vue"));
+const ProfileWindow = defineAsyncComponent(() => import("./ProfilePage.vue"));
+const MomentsWindow = defineAsyncComponent(() => import("./MomentsTimeline.vue"));
+const ProjectsWindow = defineAsyncComponent(() => import("./ProjectsPage.vue"));
+const ReadingWindow = defineAsyncComponent(() => import("./ReadingNotesPage.vue"));
+const ReviewWindow = defineAsyncComponent(() => import("./YearReviewPage.vue"));
+const GuestbookWindow = defineAsyncComponent(() => import("./GuestbookPage.vue"));
+const FriendLinksWindow = defineAsyncComponent(() => import("./FriendLinksPage.vue"));
+
+/** 朋友圈页面的封面与签名（原来写在 @pages/momentsPage.md 的 frontmatter 里） */
+const MOMENTS_SIGNATURE = "零星的岛屿也能找到海";
+const MOMENTS_COVER =
+  "https://static.lovetulin.cn/images/2026/11/11/1bf464a3-9cde-43a4-b327-4322eb0bff8e-1794400244-jWeL.webp";
+
+interface WindowContent {
+  component: Component;
+  props?: Record<string, unknown>;
+  /** 组件 emit 的 title 是否同步到窗口标题栏（文章阅读时会变成文章标题） */
+  syncTitle?: boolean;
+}
+
+const APP_WINDOWS: Record<string, WindowContent> = {
+  home: { component: DesktopWelcomeWindow },
+  articles: { component: DesktopArticleWindow, props: { scope: "all" }, syncTitle: true },
+  materials: { component: DesktopArticleWindow, props: { scope: "materials" }, syncTitle: true },
+  study: { component: DesktopArticleWindow, props: { scope: "study" }, syncTitle: true },
+  tools: { component: DesktopArticleWindow, props: { scope: "tools" }, syncTitle: true },
+  archives: { component: DesktopArticleWindow, props: { scope: "archives" }, syncTitle: true },
+  categories: { component: DesktopArticleWindow, props: { scope: "categories" }, syncTitle: true },
+  tags: { component: DesktopArticleWindow, props: { scope: "tags" }, syncTitle: true },
+  cards: {
+    component: KnowledgeCardsWindow,
+    props: { heading: "知识卡片", desc: "一题一卡：先自己回答，再展开参考答案与易错点。" },
+  },
+  secret: {
+    component: SecretDocsWindow,
+    props: { heading: "私密文档", desc: "带密码保护的私密笔记。" },
+  },
+  write: { component: WriteWindow },
+  profile: { component: ProfileWindow },
+  moments: {
+    component: MomentsWindow,
+    props: { name: "weno", signature: MOMENTS_SIGNATURE, cover: MOMENTS_COVER, avatar: "/logo.png" },
+  },
+  projects: { component: ProjectsWindow },
+  reading: { component: ReadingWindow },
+  review: { component: ReviewWindow },
+  guestbook: { component: GuestbookWindow },
+  contact: { component: FriendLinksWindow },
+  about: { component: DesktopPageWindow, props: { path: "/@pages/about.md" } },
+  author: { component: DesktopPageWindow, props: { path: "/@pages/author.md" } },
+  privacy: { component: DesktopPageWindow, props: { path: "/@pages/privacy.md" } },
+  disclaimer: { component: DesktopPageWindow, props: { path: "/@pages/disclaimer.md" } },
+  donate: { component: DesktopPageWindow, props: { path: "/@pages/donate.md" } },
+};
+
+function windowContent(win: OSWindow): WindowContent {
+  return APP_WINDOWS[win.id] ?? APP_WINDOWS.home!;
+}
+
+function windowListeners(win: OSWindow): Record<string, unknown> {
+  const listeners: Record<string, unknown> = {};
+  if (windowContent(win).syncTitle) {
+    listeners.title = (title: string) => {
+      win.title = title;
+    };
+  }
+  if (win.id === "home") {
+    listeners.open = (id: string) => openById(id);
+  }
+  return listeners;
+}
+
 const WALLPAPERS = [
   {
     name: "Ubuntu 紫",
@@ -107,7 +187,6 @@ interface OSWindow {
   id: string;
   title: string;
   icon: string;
-  url: string;
   x: number;
   y: number;
   w: number;
@@ -128,7 +207,6 @@ const dockOffset = computed(() => (isMobile.value ? 0 : 84));
 const windows = ref<OSWindow[]>([]);
 const zTop = ref(100);
 const spawnIndex = ref(0);
-const frameRefs = new Map<string, HTMLIFrameElement>();
 const drag = reactive({ id: "", mode: "" as "" | "move" | "resize", startX: 0, startY: 0, fromX: 0, fromY: 0 });
 
 const clockText = ref("");
@@ -199,7 +277,6 @@ function openApp(app: OSApp): void {
     id: app.id,
     title: app.name,
     icon: app.icon,
-    url: appSrc(app),
     x,
     y,
     w,
@@ -218,7 +295,6 @@ function openById(id: string): void {
 
 function closeWindow(win: OSWindow): void {
   windows.value = windows.value.filter((item) => item.id !== win.id);
-  frameRefs.delete(win.id);
 }
 
 function minimizeWindow(win: OSWindow): void {
@@ -296,22 +372,6 @@ function onPointerMove(event: PointerEvent): void {
 function onPointerUp(): void {
   drag.id = "";
   drag.mode = "";
-}
-
-function setFrameRef(id: string, el: unknown): void {
-  if (el instanceof HTMLIFrameElement) frameRefs.set(id, el);
-  else frameRefs.delete(id);
-}
-
-/** iframe 同源：把页面标题同步到窗口标题栏 */
-function onFrameLoad(win: OSWindow): void {
-  try {
-    const raw = frameRefs.get(win.id)?.contentDocument?.title?.trim() ?? "";
-    const title = raw.replace(/\s*[|｜]\s*Weno['’]s Blog\s*$/i, "").trim();
-    if (title && !/^404\b/.test(title)) win.title = title;
-  } catch {
-    // 读不到就保持应用名
-  }
 }
 
 function openOverview(): void {
@@ -477,14 +537,11 @@ onBeforeUnmount(() => {
           </div>
         </header>
         <div class="os-window__body">
-          <iframe
-            :ref="(el) => setFrameRef(win.id, el)"
-            class="os-frame"
-            :src="win.url"
-            :title="win.title"
-            loading="eager"
-            @load="onFrameLoad(win)"
-          ></iframe>
+          <component
+            :is="windowContent(win).component"
+            v-bind="windowContent(win).props ?? {}"
+            v-on="windowListeners(win)"
+          />
         </div>
         <span
           v-if="!isMobile && !win.maximized"
@@ -1122,14 +1179,10 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
   background: #fff;
-}
-
-.os-frame {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
+  /* 窗口里没有站点顶栏：归零后页面组件里的 sticky（写文章顶栏、卡片目录）会贴窗口顶部 */
+  --vp-nav-height: 0px;
 }
 
 .os-resize {

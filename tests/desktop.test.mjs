@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DOCS } from "./helpers.mjs";
 import { collectPages } from "../docs/.vitepress/permalinks.ts";
@@ -28,26 +28,65 @@ test("路由：/ 仍是首页，/home 是新页面，且 URL 不冲突", () => {
   assert.equal(new Set(urls).size, urls.length, "全站 URL 不应撞车");
 });
 
-test("主题接线：DesktopOS 挂到 page-top，os-embed 样式被引入", () => {
+test("主题接线：DesktopOS 挂到 page-top，/home 也当成首页", () => {
   const theme = read(".vitepress/theme/index.ts");
   assert.ok(theme.includes('import DesktopOS from "./components/DesktopOS.vue"'));
   assert.ok(theme.includes("isDesktopPage"), "应有桌面页判定");
   assert.ok(theme.includes("h(DesktopOS)"), "桌面页应渲染 DesktopOS");
-  assert.ok(theme.includes('"./styles/os-embed.scss"'), "应引入 iframe 内嵌样式");
+  assert.ok(!theme.includes("os-embed"), "桌面不再用 iframe，嵌入样式应已移除");
   assert.ok(theme.includes('layout === "home"'), "/home 也要被当成首页（ribbon / 书摘标题等）");
 });
 
-test("iframe 内嵌模式：head 内联脚本 + os-embed 隐藏站点外壳", () => {
-  const config = read(".vitepress/config.ts");
-  assert.ok(config.includes("os-embed"), "config head 应注入 os-embed 检测脚本");
-  assert.ok(config.includes("window.self!==window.top"), "按同源 iframe 判定内嵌");
+test("窗口内容是原生组件，不再使用 iframe", () => {
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  assert.ok(!os.includes("<iframe"), "DesktopOS 不应再包含 iframe");
+  assert.ok(!os.includes("os-frame"), "旧的 iframe 样式应已移除");
+  assert.ok(!os.includes("onFrameLoad"), "iframe 载入回调应已移除");
 
-  const css = read(".vitepress/theme/styles/os-embed.scss");
-  for (const selector of [".VPNav", ".VPSidebar", ".VPDocAside", ".VPDocFooter", ".tk-article-share"]) {
-    assert.ok(css.includes(selector), `应隐藏 ${selector}`);
+  for (const token of ["APP_WINDOWS", "windowContent", "defineAsyncComponent", "windowListeners"]) {
+    assert.ok(os.includes(token), `应通过 ${token} 解析窗口组件`);
   }
-  assert.ok(css.includes("--vp-nav-height: 0px"), "顶栏高度归零，避免内容被留白挤偏");
-  assert.ok(css.includes(".VPContent"), "内容区应铺满窗口");
+  for (const component of [
+    "DesktopArticleWindow.vue",
+    "DesktopPageWindow.vue",
+    "DesktopWelcomeWindow.vue",
+    "KnowledgeCardsPage.vue",
+    "SecretDocsPage.vue",
+    "WritePage.vue",
+    "ProfilePage.vue",
+    "MomentsTimeline.vue",
+    "ProjectsPage.vue",
+    "ReadingNotesPage.vue",
+    "YearReviewPage.vue",
+    "GuestbookPage.vue",
+    "FriendLinksPage.vue",
+  ]) {
+    assert.ok(os.includes(component), `APP_WINDOWS 应接入 ${component}`);
+    assert.ok(
+      existsSync(join(DOCS, ".vitepress/theme/components", component)),
+      `${component} 文件应存在`,
+    );
+  }
+
+  const config = read(".vitepress/config.ts");
+  assert.ok(!config.includes("os-embed"), "config 不应再注入 os-embed 脚本");
+  assert.ok(
+    !existsSync(join(DOCS, ".vitepress/theme/styles/os-embed.scss")),
+    "iframe 内嵌样式文件应已删除",
+  );
+});
+
+test("文章窗口：列表 + 阅读（渲染文章 md 组件，不用 iframe）", () => {
+  const article = read(".vitepress/theme/components/DesktopArticleWindow.vue");
+  for (const token of ["usePosts", "import.meta.glob", "openPost", "backToList", "reading", "filtered"]) {
+    assert.ok(article.includes(token), `文章窗口应包含 ${token}`);
+  }
+  assert.ok(!article.includes("<iframe"), "文章窗口不应使用 iframe");
+  assert.ok(article.includes("component :is"), "阅读视图应直接渲染文章组件");
+
+  const page = read(".vitepress/theme/components/DesktopPageWindow.vue");
+  assert.ok(page.includes('import.meta.glob("/@pages/*.md"'), "静态页面窗口应懒加载 @pages 的 md 组件");
+  assert.ok(!page.includes("<iframe"));
 });
 
 test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita 窗口 + 应用概览）", () => {
@@ -59,8 +98,6 @@ test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita �
     "os-desktop",
     "os-window",
     "os-win-btn",
-    "os-frame",
-    "<iframe",
     "startDrag",
     "startResize",
     "pointermove",
@@ -102,9 +139,16 @@ test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita �
     '"/archives"',
     '"/categories"',
   ]) {
-    assert.ok(os.includes(url), `Dock 应包含 ${url}`);
+    assert.ok(os.includes(url), `应用清单应包含 ${url}`);
   }
 
-  assert.ok(os.includes("withBase"), "应用 URL 需经 withBase（兼容子路径部署）");
-  assert.ok(os.includes('"_blank"'), "外链应新开标签而不是塞进 iframe");
+  assert.ok(os.includes("withBase"), "站内链接需经 withBase（兼容子路径部署）");
+  assert.ok(os.includes('"_blank"'), "外链应新开标签");
+});
+
+test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
+  for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
+    const src = read(`.vitepress/theme/components/${file}`);
+    assert.ok(src.includes("defineProps<{ heading?: string; desc?: string }>()"), `${file} 应接收 heading/desc`);
+  }
 });

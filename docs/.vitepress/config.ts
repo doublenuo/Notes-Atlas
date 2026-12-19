@@ -52,13 +52,6 @@ export default withPwa(defineConfig({
       {},
       'document.documentElement.classList.add("auth-pending")',
     ]] as any),
-    // Web 桌面（/）用窗口 iframe 加载站内页面：同源 iframe 里首屏就给 <html> 加 os-embed，
-    // 让 styles/os-embed.scss 直接隐藏站点导航/侧栏（不等客户端水合，避免闪一下外壳）
-    [
-      'script',
-      {},
-      'try{if(window.self!==window.top)document.documentElement.classList.add("os-embed")}catch(e){document.documentElement.classList.add("os-embed")}',
-    ],
     // PWA 安装后浏览器 UI 的主色；manifest 由 withPwa 自动生成并注入 <link rel="manifest">，
     // theme-color 只在启用 pwaAssets 时才自动注入，这里显式声明。
     ['meta', { name: 'theme-color', content: '#ffffff' }],

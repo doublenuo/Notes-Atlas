@@ -69,7 +69,6 @@ import "./styles/mobile-home.scss"; // 手机端首页/分类/标签/归档：�
 import "./styles/print.scss"; // 打印样式：导出 PDF 时只输出正文（须在主题 CSS 之后）
 import "./styles/auth.scss"; // 评论登录入口/弹窗/身份卡，以及 Twikoo 表单的登录门禁
 import "./styles/write.scss"; // 文章页「编辑」入口与顶部工具行（/write 在线编辑器）
-import "./styles/os-embed.scss"; // 桌面窗口 iframe 内嵌模式：隐藏站点外壳只留正文
 
 export default {
   extends: Teek,
