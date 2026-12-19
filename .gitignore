@@ -145,6 +145,7 @@ admin/server/.state/
 
 # brainstorming visual companion
 .superpowers/
+.reasonix/
 
 # 站点静态数据（友链等）：仅放行自己的配置，不影响 datasets 忽略规则
 !docs/.vitepress/data/
