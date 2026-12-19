@@ -294,12 +294,23 @@ test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅�
     "goUp",
     "open-article",
     'emit("open-article"',
-    "SECTION_MAP",
-    "知识卡片",
-    "pages",
+    // 目录树来自 docs/ 的真实磁盘结构
+    "import.meta.glob",
+    '"/**/*.md"',
+    '"!/.vitepress/**"',
+    '"!/public/**"',
+    "desktopRelPath",
+    "numeric: true",
+    "buildTree",
+    "stemOf",
+    "itemHint",
   ]) {
     assert.ok(fm.includes(token), `文件管理器应包含 ${token}`);
   }
+  // 不再自造站点分区：目录名/文件名直接取磁盘（没有 SECTION_MAP 这类重命名表，也不硬编码目录名）
+  assert.ok(!fm.includes("SECTION_MAP"), "目录名应来自磁盘结构，而不是映射表");
+  assert.ok(!fm.includes("组会材料"), "目录名不硬编码，跟着磁盘走");
+  assert.ok(!fm.includes('slugOf'), "文件名保留真实 slug，不再改写");
   // 文件夹图标 + 文档图标（内联 SVG）
   assert.ok(fm.includes('viewBox="0 0 48 48"'), "应用 48px 图标");
   assert.ok(fm.includes("#62a0ea") && fm.includes("#99c1f1"), "文件夹图标用 Adwaita 蓝");

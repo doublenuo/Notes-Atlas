@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { usePosts } from "vitepress-theme-teek";
-import { toList } from "../../plugins/knowledgeCardsCore.js";
 import { desktopRelPath } from "../desktop/paths";
 
 /**
- * 文件管理器（GNOME Files / Nautilus 风格）：
- * 把博客文章组织成目录树——文章按磁盘分区、知识卡片按 categories、静态页单独一栏；
- * 目录用文件夹图标、文章用文档图标呈现，点击文章 → emit open-article 由桌面打开「阅读器」窗口。
+ * 文件管理器（GNOME Files / Nautilus 风格）
+ *
+ * 目录树直接按 docs/ 的真实磁盘结构生成（import.meta.glob 的文件清单 + posts 里的标题/日期）：
+ * 一级是磁盘上的编号分区与 @pages，子目录层级与磁盘完全一致，
+ * 文件名也保留真实的磁盘名（含 .md），文章标题作为副行显示。
+ * 目录用 Adwaita 蓝文件夹图标，md 文件用文档图标，点击文章 → emit open-article 由桌面开「阅读器」窗口。
  */
 
 interface FsFile {
   kind: "file";
-  /** 文件名（slug.md） */
+  /** 真实文件名（含 .md） */
   name: string;
-  /** 展示名（文章标题） */
-  label: string;
-  relPath: string;
+  /** 文章标题（没有对应 post 时等于去掉后缀的文件名） */
   title: string;
+  relPath: string;
   date: string;
 }
 interface FsDir {
@@ -32,7 +33,6 @@ type Post = {
   url?: string;
   date?: string;
   relativePath?: string;
-  frontmatter?: { categories?: string[] | string; tags?: string[] | string };
 };
 
 const emit = defineEmits<{
@@ -41,113 +41,70 @@ const emit = defineEmits<{
 
 const posts = usePosts();
 
-const SECTION_MAP: Record<string, string> = {
-  "01.组会材料": "组会材料",
-  "02.学习笔记": "学习笔记",
-  "03.工具与资源": "工具与资源",
-  "04.随笔": "随笔",
-  "05.项目实践": "项目实践",
-};
-const EXCLUDED_PREFIXES = ["@pages/", "06.知识卡片/", "superpowers/", "404.private/", "public/", ".vitepress/"];
+/** 磁盘上的全部 md（只排除站点内部目录；key 形如 /02.学习笔记/06.强化学习基础/000.强化学习基础.md） */
+const MD_KEYS = Object.keys(
+  import.meta.glob(["/**/*.md", "!/.vitepress/**", "!/public/**", "!/superpowers/**", "!/404.private/**"]),
+);
 
-const relOf = (post: Post) => desktopRelPath(post.relativePath);
-const isArticle = (post: Post) => {
-  const rel = relOf(post);
-  if (!rel || rel === "index.md" || rel === "home.md" || rel.endsWith("README.md")) return false;
-  return !EXCLUDED_PREFIXES.some((prefix) => rel.startsWith(prefix));
-};
-const slugOf = (post: Post): string => {
-  const base = (post.url || relOf(post)).split("/").filter(Boolean).pop() || "file";
-  return `${base.replace(/[:#?\s]+/g, "-").replace(/\.html$/i, "")}.md`;
-};
-const pushUnique = (children: FsEntry[], name: string, make: (unique: string) => FsFile): void => {
-  const used = new Set(children.map((c) => c.name));
-  let unique = name;
-  if (used.has(unique)) {
-    const stem = name.replace(/\.md$/, "");
-    let index = 2;
-    while (used.has(`${stem}-${index}.md`)) index += 1;
-    unique = `${stem}-${index}.md`;
+/** relPath → post（取标题与日期） */
+const postByRel = computed(() => {
+  const map = new Map<string, Post>();
+  for (const post of (posts.value?.sortPostsByDate ?? []) as Post[]) {
+    map.set(desktopRelPath(post.relativePath), post);
   }
-  children.push(make(unique));
-};
-
-/** 目录树：根是 ~，下面 articles / cards / pages 三个文件夹 */
-const tree = computed<FsDir>(() => {
-  const list = (posts.value?.sortPostsByDate ?? []) as Post[];
-
-  const articles: FsDir = { kind: "dir", name: "articles", children: [] };
-  const sections = new Map<string, FsDir>();
-  for (const post of list.filter(isArticle)) {
-    const rel = relOf(post);
-    const section = SECTION_MAP[rel.split("/")[0] ?? ""] ?? "其他";
-    let target = sections.get(section);
-    if (!target) {
-      target = { kind: "dir", name: section, children: [] };
-      sections.set(section, target);
-      articles.children.push(target);
-    }
-    pushUnique(target.children, slugOf(post), (name) => ({
-      kind: "file",
-      name,
-      label: post.title || name,
-      relPath: rel,
-      title: post.title || name,
-      date: String(post.date ?? "").slice(0, 10),
-    }));
-  }
-  articles.children.sort((a, b) => a.name.localeCompare(b.name, "zh"));
-
-  const cards: FsDir = { kind: "dir", name: "cards", children: [] };
-  const categories = new Map<string, FsDir>();
-  for (const post of list) {
-    const rel = relOf(post);
-    if (!rel.startsWith("06.知识卡片/") || rel.endsWith("README.md")) continue;
-    const category = toList(post.frontmatter?.categories)[0] ?? "未分类";
-    let target = categories.get(category);
-    if (!target) {
-      target = { kind: "dir", name: category, children: [] };
-      categories.set(category, target);
-      cards.children.push(target);
-    }
-    pushUnique(target.children, slugOf(post), (name) => ({
-      kind: "file",
-      name,
-      label: post.title || name,
-      relPath: rel,
-      title: post.title || name,
-      date: String(post.date ?? "").slice(0, 10),
-    }));
-  }
-  cards.children.sort((a, b) => a.name.localeCompare(b.name, "zh"));
-
-  const pages: FsDir = { kind: "dir", name: "pages", children: [] };
-  for (const [name, label, date] of [
-    ["about", "关于本站", "2026-12-01"],
-    ["author", "关于作者", "2026-12-01"],
-    ["privacy", "隐私政策", "2026-12-01"],
-    ["disclaimer", "免责声明", "2026-12-01"],
-    ["donate", "欢迎打赏", "2026-12-01"],
-  ] as const) {
-    pages.children.push({
-      kind: "file",
-      name: `${name}.md`,
-      label,
-      relPath: `@pages/${name}.md`,
-      title: label,
-      date,
-    });
-  }
-
-  return {
-    kind: "dir",
-    name: "~",
-    children: [articles, { ...cards, name: "知识卡片" }, pages],
-  };
+  return map;
 });
 
+const stemOf = (name: string): string => name.replace(/\.md$/i, "");
+
+/** 目录在前、按名字自然排序（01 < 02 < 10） */
+function sortEntries(entries: FsEntry[]): void {
+  entries.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+    return a.name.localeCompare(b.name, "zh", { numeric: true });
+  });
+}
+
+/** 按磁盘路径拼出目录树：根就是 docs/（显示为 ~） */
+function buildTree(): FsDir {
+  const root: FsDir = { kind: "dir", name: "~", children: [] };
+  for (const key of MD_KEYS) {
+    const rel = key.replace(/^\/+/, "");
+    const segments = rel.split("/");
+    const name = segments.pop() || rel;
+    let dir = root;
+    for (const segment of segments) {
+      let next = dir.children.find(
+        (child): child is FsDir => child.kind === "dir" && child.name === segment,
+      );
+      if (!next) {
+        next = { kind: "dir", name: segment, children: [] };
+        dir.children.push(next);
+      }
+      dir = next;
+    }
+    const post = postByRel.value.get(rel);
+    const title = post?.title || stemOf(name);
+    dir.children.push({
+      kind: "file",
+      name,
+      title,
+      relPath: rel,
+      date: String(post?.date ?? "").slice(0, 10),
+    });
+  }
+  const walk = (dir: FsDir): void => {
+    for (const child of dir.children) if (child.kind === "dir") walk(child);
+    sortEntries(dir.children);
+  };
+  walk(root);
+  return root;
+}
+
+const tree = computed<FsDir>(() => buildTree());
+
 /** 当前路径（面包屑段）：空数组表示根 */
-const path = ref<string[]>(["articles"]);
+const path = ref<string[]>([]);
 const backStack = ref<string[][]>([]);
 const forwardStack = ref<string[][]>([]);
 const query = ref("");
@@ -156,7 +113,9 @@ const selected = ref("");
 const currentDir = computed<FsDir | null>(() => {
   let node: FsDir = tree.value;
   for (const segment of path.value) {
-    const next = node.children.find((child): child is FsDir => child.kind === "dir" && child.name === segment);
+    const next = node.children.find(
+      (child): child is FsDir => child.kind === "dir" && child.name === segment,
+    );
     if (!next) return null;
     node = next;
   }
@@ -166,19 +125,12 @@ const currentDir = computed<FsDir | null>(() => {
 const items = computed<FsEntry[]>(() => {
   const children = currentDir.value?.children ?? [];
   const q = query.value.trim().toLowerCase();
-  const filtered = q
-    ? children.filter((child) => {
-        if (child.kind === "dir") return child.name.toLowerCase().includes(q);
-        return child.label.toLowerCase().includes(q) || child.name.toLowerCase().includes(q);
-      })
-    : [...children];
-  // 文件夹在前、文件在后
-  return filtered.sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
-    const aLabel = a.kind === "file" ? a.label : a.name;
-    const bLabel = b.kind === "file" ? b.label : b.name;
-    return aLabel.localeCompare(bLabel, "zh");
-  });
+  if (!q) return [...children];
+  return children.filter((child) =>
+    child.kind === "dir"
+      ? child.name.toLowerCase().includes(q)
+      : child.name.toLowerCase().includes(q) || child.title.toLowerCase().includes(q),
+  );
 });
 
 const crumbs = computed(() => {
@@ -189,6 +141,15 @@ const crumbs = computed(() => {
     list.push({ label: segment, target: [...acc] });
   }
   return list;
+});
+
+/** 左侧「位置」：根 + 磁盘一级目录（跟着目录结构实时生成） */
+const places = computed(() => {
+  const dirs = tree.value.children.filter((child): child is FsDir => child.kind === "dir");
+  return [
+    { label: "~", target: [] as string[] },
+    ...dirs.map((dir) => ({ label: dir.name, target: [dir.name] })),
+  ];
 });
 
 function navigate(target: string[]): void {
@@ -229,19 +190,13 @@ function activate(entry: FsEntry): void {
   emit("open-article", { relPath: entry.relPath, title: entry.title });
 }
 
-const places = computed(() => [
-  { label: "文章", icon: "folder", target: ["articles"] },
-  { label: "知识卡片", icon: "folder", target: ["知识卡片"] },
-  { label: "静态页", icon: "folder", target: ["pages"] },
-  { label: "组会材料", icon: "folder", target: ["articles", "组会材料"] },
-  { label: "学习笔记", icon: "folder", target: ["articles", "学习笔记"] },
-  { label: "工具与资源", icon: "folder", target: ["articles", "工具与资源"] },
-  { label: "随笔", icon: "folder", target: ["articles", "随笔"] },
-  { label: "项目实践", icon: "folder", target: ["articles", "项目实践"] },
-]);
-
 function isPlaceActive(target: string[]): boolean {
   return path.value.length === target.length && path.value.every((segment, index) => segment === target[index]);
+}
+
+function itemHint(item: FsEntry): string {
+  if (item.kind === "dir") return item.name;
+  return item.title === stemOf(item.name) ? item.name : `${item.name} · ${item.title}`;
 }
 </script>
 
@@ -302,7 +257,7 @@ function isPlaceActive(target: string[]): boolean {
             class="fm__item"
             :class="{ 'is-selected': selected === item.name }"
             type="button"
-            :title="item.kind === 'dir' ? item.name : `${item.label}（${item.name}）`"
+            :title="itemHint(item)"
             @click="activate(item)"
           >
             <span class="fm__glyph" aria-hidden="true">
@@ -328,8 +283,10 @@ function isPlaceActive(target: string[]): boolean {
                 </g>
               </svg>
             </span>
-            <span class="fm__name">{{ item.kind === "dir" ? item.name : item.label }}</span>
-            <span v-if="item.kind === 'file'" class="fm__sub">{{ item.name }}</span>
+            <span class="fm__name">{{ item.name }}</span>
+            <span v-if="item.kind === 'file' && item.title !== stemOf(item.name)" class="fm__sub">
+              {{ item.title }}
+            </span>
           </button>
         </div>
         <p v-else class="fm__empty">这个文件夹是空的</p>

@@ -22,9 +22,11 @@ interface Post {
 const props = defineProps<{ relPath?: string }>();
 
 const posts = usePosts();
-const pageModules = import.meta.glob(["/**/*.md", "!/superpowers/**", "!/404.private/**"], {
-  eager: false,
-}) as Record<string, () => Promise<{ default: Component }>>;
+// 与文件管理器同一套排除规则：只认站点内容 md（不含 .vitepress / public / superpowers / 私密目录）
+const pageModules = import.meta.glob(
+  ["/**/*.md", "!/.vitepress/**", "!/public/**", "!/superpowers/**", "!/404.private/**"],
+  { eager: false },
+) as Record<string, () => Promise<{ default: Component }>>;
 
 const component = ref<Component | null>(null);
 const error = ref("");
