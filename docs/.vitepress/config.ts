@@ -91,13 +91,11 @@ export default withPwa(defineConfig({
   rewrites: buildRewrites(PAGES),
   // 朋友圈碎片只作为时间线条目被 MomentsTimeline.vue 聚合（?raw 读取），不生成独立页面；
   // 朋友圈页面本体在 @pages/momentsPage.md，02.moments/ 是纯数据目录。
-  // 知识卡片的知识地图（组织文件）与 README 同理，由 @pages/cardsPage.md 的卡片墙读取，
-  // 不生成独立页面。与 permalinks.ts 的 collectPages、teekConfig.ts 的
-  // fileContentLoaderIgnore 三处口径一致
+  // 知识卡片目录的 README 是说明文档，不生成独立页面。
+  // 与 permalinks.ts 的 collectPages、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
   srcExclude: [
     "superpowers/**",
     "04.随笔/02.moments/**",
-    "06.知识卡片/知识地图.md",
     "06.知识卡片/README.md",
     // 私密文档（secret: true）：不生成 HTML，不进搜索/sitemap/RSS；
     // 与 permalinks.collectPages、teekConfig.fileContentLoaderIgnore 三处口径一致

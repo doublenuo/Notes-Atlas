@@ -154,11 +154,10 @@ export function collectPages(srcDir: string): PageInfo[] {
       // 不进 rewrites / 侧边栏 / RSS / sitemap。
       // 与 config.ts 的 srcExclude、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
       if (rel.startsWith('04.随笔/02.moments/')) continue
-      // 知识卡片目录下的知识地图与 README 是纯数据/说明文件（卡片墙由 @pages/cardsPage.md
-      // 提供，数据由 KnowledgeCardsPage.vue 读取这两个文件），不生成独立页面：
-      // 不进 rewrites / 侧边栏 / RSS / sitemap。
+      // 知识卡片目录下的 README 是说明文档（卡片墙由 @pages/cardsPage.md 提供），
+      // 不生成独立页面：不进 rewrites / 侧边栏 / RSS / sitemap。
       // 与 config.ts 的 srcExclude、teekConfig.ts 的 fileContentLoaderIgnore 三处口径一致
-      if (rel === '06.知识卡片/知识地图.md' || rel === '06.知识卡片/README.md') continue
+      if (rel === '06.知识卡片/README.md') continue
 
       let data: Record<string, unknown> = {}
       let content = ''

@@ -1,28 +1,27 @@
 /**
- * 知识卡片 / 面试题卡片核心逻辑：纯函数，不依赖任何 node 内置模块。
+ * 知识卡片（面试题卡片）核心逻辑：纯函数，不依赖任何 node 内置模块。
  *
- * 站点侧（docs/.vitepress/theme/composables/useKnowledgeCards.ts）在构建/渲染时读：
- *   卡片 pageData → cardFromPageData()，知识地图原文 → assembleKnowledgeCards()
+ * 约定（详见 docs/06.知识卡片/README.md）：
+ *   docs/06.知识卡片/ 下的 md，frontmatter 写 `type: card` 就是一张知识卡片，
+ *   `categories` 决定它出现在 /cards 的哪个分组（可多个；不写归「未分类」）；
+ *   `kind: code` 标记手撕代码题，`level` / `freq` / `qid` / `date` 都是可选元数据。
+ *   不再需要「知识地图」之类的索引文件 —— 分组与题号全部由 frontmatter 推导：
+ *     分组按分组名排序（「未分类」排最后），组内按 date 倒序（无 date 排后面），
+ *     题号 Q01… 按这个顺序全局连续分配，显式 `qid` 优先占号。
+ *
+ * 站点侧（docs/.vitepress/theme/composables/useKnowledgeCards.ts）在渲染时读：
+ *   卡片 pageData → cardFromPageData()，再交给 assembleKnowledgeCards()；
  * tests/ 直接喂字符串测试（buildCard / buildKnowledgeCards）。
- * 与 obsidianEmbed.js 的定位一致：站点与测试共用的单一事实来源。
- *
- * 目录约定（详见 docs/06.知识卡片/README.md）：
- *   docs/06.知识卡片/知识地图.md   组织文件：`## 分组` + `[[卡片]]` 条目，决定分组、顺序与题号
- *   docs/06.知识卡片/<卡片>.md     卡片本体：一题一个 md，frontmatter 全部可选
- *   docs/06.知识卡片/README.md     说明文档，不参与卡片墙
  *
  * URL 口径与 permalinks.ts 一致：frontmatter.permalink 优先，否则 `cards/<标题 slug>`
  * （permalinks.ts 的 SECTION_PREFIX 把 06.知识卡片 映射到 cards）。
  */
 
 export const CARDS_DIR = "06.知识卡片";
-export const CARDS_INDEX_FILE = "知识地图.md";
 export const CARDS_README_FILE = "README.md";
-/** 索引里写在任何分组标题之前的条目归到这一组 */
-export const UNGROUPED_TITLE = "未分组";
-/** 存在、但没写进知识地图的卡片归到这一组（保证卡片不会从墙上消失） */
-export const UNFILED_TITLE = "未归档";
-const RESERVED_FILES = new Set([CARDS_INDEX_FILE, CARDS_README_FILE]);
+/** 没写 categories 的卡片归到这一组 */
+export const UNCATEGORIZED_TITLE = "未分类";
+const RESERVED_FILES = new Set([CARDS_README_FILE]);
 
 /** 站点内相对路径的归一化：去前导斜杠、统一分隔符（glob 键形如 `/06.知识卡片/a.md`） */
 export function normalizeRel(key) {
@@ -32,7 +31,7 @@ export function normalizeRel(key) {
     .replace(/\/{2,}/g, "/");
 }
 
-/** 是否是需要进卡片墙的卡片文件（排除知识地图与说明文档） */
+/** 路径上是否可能是卡片文件（目录内、.md、非 README）；是否真的是卡片还要看 frontmatter.type === 'card' */
 export function isCardFile(relPath) {
   const rel = normalizeRel(relPath);
   if (!rel.startsWith(`${CARDS_DIR}/`)) return false;
@@ -40,13 +39,8 @@ export function isCardFile(relPath) {
   return !RESERVED_FILES.has(rel.split("/").pop() ?? "");
 }
 
-/** 是否是知识地图组织文件 */
-export function isIndexFile(relPath) {
-  return normalizeRel(relPath) === `${CARDS_DIR}/${CARDS_INDEX_FILE}`;
-}
-
 /**
- * frontmatter 子集解析：只覆盖卡片/索引真正用到的形态 ——
+ * frontmatter 子集解析：只覆盖卡片真正用到的形态 ——
  * 标量（可带引号）、行内列表 `tags: [a, b]`、块列表（`key:` 换行 `- 项`）。
  * 不支持嵌套、锚点、多行文本；卡片元数据用不到这些。
  * 畸形或缺失 frontmatter 时按"没有 frontmatter"处理，绝不抛错（渲染不能因此白屏）。
@@ -185,6 +179,9 @@ function createCard(relPath, { title, url, data, body }) {
   const file = rel.split("/").pop() ?? rel;
   const baseName = file.replace(/\.md$/i, "");
   const freq = parseFreq(data.freq);
+  // categories 为主；兼容单数 category 写法
+  const categories = toList(data.categories);
+  if (!categories.length) categories.push(...toList(data.category));
   return {
     relPath: rel,
     file,
@@ -196,11 +193,18 @@ function createCard(relPath, { title, url, data, body }) {
     level: parseLevel(data.level),
     freq: freq.count,
     freqLabel: freq.label,
-    /** 私密卡片（frontmatter secret: true）：不显示在卡片墙，也不能从知识地图里点到 */
-    secret: data.secret === true || data.secret === "true",
+    /** 手撕代码题：frontmatter `kind: code` */
+    kind: str(data.kind).toLowerCase() === "code" ? "code" : "qa",
+    /** frontmatter `type: card` 才是知识卡片（目录里的其他 md 不自动上墙） */
+    isCard: str(data.type).toLowerCase() === "card",
+    /** 所属分组：frontmatter categories（可多个；空数组在组装时归「未分类」） */
+    categories,
+    /** 排序用日期（frontmatter date）；没有就排在同组最后 */
+    date: str(data.date),
     /** 显式题号（frontmatter.qid），null 表示交给按顺序的自动编号 */
     qidNumber: parseQid(data.qid),
-    kind: str(data.type).toLowerCase() === "code" ? "code" : "qa",
+    /** 私密卡片（frontmatter secret: true）：不显示在卡片墙 */
+    secret: data.secret === true || data.secret === "true",
   };
 }
 
@@ -240,119 +244,21 @@ export function cardFromPageData(relPath, pageData) {
   return createCard(rel, { title, url, data, body: "" });
 }
 
-/** 一行里的 `[[目标]]` / `[[目标|别名]]` 引用（`#小节` 只取目标段，别名优先显示） */
-export function extractWikilinks(line) {
-  const refs = [];
-  // 行内代码（`...`）里的 [[...]] 只是写法示例，与 obsidianEmbed 的「反引号内不触发」一致
-  const text = String(line ?? "").replace(/`[^`\n]*`/g, " ");
-  for (const match of text.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
-    const [rawTarget, ...aliasParts] = match[1].split("|");
-    const target = rawTarget.split("#")[0].trim();
-    if (!target) continue;
-    refs.push({ target, alias: (aliasParts.join("|") ?? "").trim() });
-  }
-  return refs;
+/** 组内排序：date 倒序（新的在前，无 date 排后面），再按标题 */
+function byDateThenTitle(a, b) {
+  const byDate = (b.date || "").localeCompare(a.date || "");
+  return byDate !== 0 ? byDate : a.title.localeCompare(b.title, "zh");
 }
 
-/** 去掉 wikilink/列表符后剩下的行内备注（`- [[PPO]] 近端策略优化` → `近端策略优化`） */
-function cleanNote(line) {
-  return String(line ?? "")
-    .replace(/\[\[[^\]\n]+\]\]/g, " ")
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+/, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[\s,，、;；:：\-—|/]+/, "")
-    .replace(/[\s,，、;；:：\-—|/]+$/, "")
-    .trim();
+/** 分组排序：名字按中文比较，「未分类」永远排最后 */
+function byGroupTitle(a, b) {
+  if (a === UNCATEGORIZED_TITLE) return 1;
+  if (b === UNCATEGORIZED_TITLE) return -1;
+  return a.localeCompare(b, "zh");
 }
 
 /**
- * 解析知识地图（组织文件）：
- *   `## 分组` 标题决定分组与顺序（任意级别的 ATX 标题都算分组标题）
- *   `[[卡片]]` 行决定该分组里的卡片与顺序
- *   分组标题下、第一条引用之前的普通文字作为该分组的说明
- *   `# 知识地图` 这类没有条目的标题会被自动丢弃，不留空分组
- * 返回 { groups: [{ title, level, desc, items: [{ target, alias, note }] }] }
- */
-export function parseCardIndex(raw) {
-  const { body } = parseFrontmatter(raw);
-  const groups = [];
-  let current = null;
-  let fence = null;
-
-  const openGroup = (title, level) => {
-    current = { title, level, desc: "", items: [] };
-    groups.push(current);
-    return current;
-  };
-
-  for (const line of body.split("\n")) {
-    // 围栏代码块里的内容一律忽略（避免示例代码里的 [[...]] 被当成卡片）
-    const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
-    if (fenceMatch) {
-      const char = fenceMatch[1][0];
-      const len = fenceMatch[1].length;
-      if (!fence) {
-        if (char === "~" || !fenceMatch[2].includes("`")) fence = { char, len };
-        continue;
-      }
-      if (char === fence.char && len >= fence.len && fenceMatch[2].trim() === "") fence = null;
-      continue;
-    }
-    if (fence) continue;
-
-    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) {
-      openGroup(heading[2].trim(), heading[1].length);
-      continue;
-    }
-
-    const refs = extractWikilinks(line);
-    if (refs.length) {
-      if (!current) openGroup("", 0);
-      const note = cleanNote(line);
-      for (const ref of refs) current.items.push({ target: ref.target, alias: ref.alias, note });
-      continue;
-    }
-
-    // 分组说明：只在还没出现条目时累积，否则视为无关正文忽略
-    if (current && !current.items.length) {
-      const text = line
-        .replace(/^\s{0,3}>\s?/, "")
-        .replace(/[*_`~]/g, "")
-        .replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
-        .trim();
-      if (!text) continue;
-      current.desc = current.desc ? `${current.desc} ${text}` : text;
-    }
-  }
-
-  return { groups: groups.filter((group) => group.items.length > 0) };
-}
-
-/** `[[目标]]` → 卡片：`a/b` 按路径找，纯名字先按文件名、再按 frontmatter 标题找 */
-export function resolveCardTarget(target, cards) {
-  const key = String(target ?? "")
-    .trim()
-    .replace(/\.md$/i, "");
-  if (!key) return null;
-  if (key.includes("/")) {
-    const rel = key.startsWith(`${CARDS_DIR}/`) ? key : `${CARDS_DIR}/${key}`;
-    return cards.find((card) => card.relPath.replace(/\.md$/i, "") === rel) ?? null;
-  }
-  return (
-    cards.find((card) => card.baseName === key) ??
-    cards.find((card) => card.title === key) ??
-    null
-  );
-}
-
-const byTitle = (a, b) => a.title.localeCompare(b.title, "zh");
-
-/**
- * 分配题号：显式 frontmatter.qid 先占号，其余按分组顺序（含未归档）依次取最小空号。
+ * 分配题号：显式 frontmatter.qid 先占号，其余按分组顺序（组内日期序）依次取最小空号。
  * 同一张卡片在多个分组出现时共用同一个题号。返回 Map<relPath, number>。
  */
 function assignQuestionNumbers(groups) {
@@ -382,62 +288,36 @@ function assignQuestionNumbers(groups) {
 }
 
 /**
- * 组装卡片墙数据（分组 + 题号 + 未归档 + 未找到引用）。
- * cards 为卡片数据数组（buildCard / cardFromPageData 的产物），indexRaw 为知识地图原文。
+ * 组装卡片墙数据：只收 frontmatter `type: card` 的卡片（私密卡片隐藏），
+ * 按 categories 分组 → 组内按 date 倒序 → 题号全局连续编号。
  */
-export function assembleKnowledgeCards({ cards, indexRaw }) {
+export function assembleKnowledgeCards({ cards }) {
   const all = Array.isArray(cards) ? cards : [];
-  // 私密卡片（secret: true）不进卡片墙，也不能从知识地图里点到：引用它们的行静默跳过
-  const hidden = all.filter((card) => card.secret);
-  const list = all.filter((card) => !card.secret);
-  const used = new Set();
-  const groupTitlesByRel = {};
-  const groups = [];
-  let seq = 0;
+  const list = all.filter((card) => card.isCard && !card.secret);
 
-  const parsed = indexRaw ? parseCardIndex(indexRaw) : { groups: [] };
-  for (const group of parsed.groups) {
-    const title = group.title || UNGROUPED_TITLE;
-    const items = [];
-    const missing = [];
-    for (const item of group.items) {
-      const card = resolveCardTarget(item.target, list);
-      if (!card) {
-        // 引用了私密卡片：不显示为「未找到」，直接隐藏这一条
-        if (resolveCardTarget(item.target, hidden)) continue;
-        missing.push({ target: item.target, note: item.note });
-        continue;
+  const groupMap = new Map();
+  const groupTitlesByRel = {};
+  for (const card of list) {
+    const categories = card.categories.length ? card.categories : [UNCATEGORIZED_TITLE];
+    for (const title of categories) {
+      const bucket = groupMap.get(title);
+      if (bucket) {
+        if (!bucket.includes(card)) bucket.push(card);
+      } else {
+        groupMap.set(title, [card]);
       }
-      used.add(card.relPath);
-      items.push({ ...card, note: item.note, alias: item.alias });
       const titles = (groupTitlesByRel[card.relPath] ??= []);
       if (!titles.includes(title)) titles.push(title);
     }
-    groups.push({
-      id: `kc-group-${++seq}`,
-      title,
-      level: group.level,
-      desc: group.desc,
-      cards: items,
-      missing,
-    });
   }
 
-  const rest = list.filter((card) => !used.has(card.relPath)).sort(byTitle);
-  if (rest.length) {
-    groups.push({
-      id: `kc-group-${++seq}`,
-      title: UNFILED_TITLE,
-      level: 2,
-      desc: "这些卡片还没有写进「知识地图」。",
-      cards: rest.map((card) => ({ ...card, note: "", alias: "" })),
-      missing: [],
-    });
-    for (const card of rest) {
-      const titles = (groupTitlesByRel[card.relPath] ??= []);
-      if (!titles.includes(UNFILED_TITLE)) titles.push(UNFILED_TITLE);
-    }
-  }
+  const titles = [...groupMap.keys()].sort(byGroupTitle);
+  const groups = titles.map((title, index) => ({
+    id: `kc-group-${index + 1}`,
+    title,
+    desc: "",
+    cards: [...(groupMap.get(title) ?? [])].sort(byDateThenTitle),
+  }));
 
   // 题号 + 锚点：同一张卡片多次出现共用题号，锚点只在首次出现时用 qNN（重复的加后缀）
   const numbers = assignQuestionNumbers(groups);
@@ -487,17 +367,10 @@ export function assembleKnowledgeCards({ cards, indexRaw }) {
  */
 export function buildKnowledgeCards(sources) {
   const cards = [];
-  let indexRaw = "";
-
   for (const [key, raw] of Object.entries(sources ?? {})) {
     const rel = normalizeRel(key);
-    if (isIndexFile(rel)) {
-      indexRaw = String(raw ?? "");
-      continue;
-    }
     if (!isCardFile(rel)) continue;
     cards.push(buildCard(rel, raw));
   }
-
-  return assembleKnowledgeCards({ cards, indexRaw });
+  return assembleKnowledgeCards({ cards });
 }

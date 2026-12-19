@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useData, withBase } from "vitepress";
 import { useKnowledgeCards } from "../composables/useKnowledgeCards";
-import { UNFILED_TITLE } from "../../plugins/knowledgeCardsCore.js";
+import { UNCATEGORIZED_TITLE } from "../../plugins/knowledgeCardsCore.js";
 
 /**
  * 题目页顶部导航：返回题目列表 + 题号/难度/频率 + 被哪些分组收录。
@@ -19,8 +19,8 @@ const card = computed(() =>
 );
 const groups = computed(() => {
   if (!card.value) return [];
-  // 「未归档」只是兜底分组，不必在题目页上强调
-  return groupsOf(card.value.relPath).filter((title) => title !== UNFILED_TITLE);
+  // 「未分类」只是兜底分组，不必在题目页上强调
+  return groupsOf(card.value.relPath).filter((title) => title !== UNCATEGORIZED_TITLE);
 });
 </script>
 
@@ -44,7 +44,7 @@ const groups = computed(() => {
         <li v-for="group in groups" :key="group">{{ group }}</li>
       </ul>
     </template>
-    <span v-else class="kc-nav__hint">尚未写进知识地图</span>
+    <span v-else class="kc-nav__hint">未设置 categories</span>
   </nav>
 </template>
 

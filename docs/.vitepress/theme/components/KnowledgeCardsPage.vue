@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useData, withBase } from "vitepress";
 import { useKnowledgeCards } from "../composables/useKnowledgeCards";
-import { UNFILED_TITLE } from "../../plugins/knowledgeCardsCore.js";
+import { UNCATEGORIZED_TITLE } from "../../plugins/knowledgeCardsCore.js";
 
 const { frontmatter } = useData();
 const { groups } = useKnowledgeCards();
@@ -60,7 +60,7 @@ const cardHref = (url: string) => withBase(`/${url}`);
           :id="group.id"
           :key="group.id"
           class="kc-group"
-          :class="{ 'kc-group--unfiled': group.title === UNFILED_TITLE }"
+          :class="{ 'kc-group--unfiled': group.title === UNCATEGORIZED_TITLE }"
           :aria-labelledby="`${group.id}-title`"
         >
           <header class="kc-group__head">
@@ -105,22 +105,13 @@ const cardHref = (url: string) => withBase(`/${url}`);
             </div>
           </details>
 
-          <div
-            v-for="(item, i) in group.missing"
-            :key="`missing-${item.target}-${i}`"
-            class="kc-qa kc-qa--missing"
-          >
-            <p class="kc-qa__missing">
-              知识地图里引用了 <code>{{ item.target }}</code>，但没有对应的 md 文件。
-            </p>
-          </div>
         </section>
       </main>
     </div>
 
     <p v-else class="kc-empty">
-      还没有题目。在 <code>docs/06.知识卡片/</code> 下新建一个 md 就是一道题，
-      再在 <code>知识地图.md</code> 里用 <code>[[卡片名]]</code> 把它排进分组。
+      还没有卡片。在 <code>docs/06.知识卡片/</code> 下新建一个 md，frontmatter 写
+      <code>type: card</code> 与 <code>categories</code>，它就会自动出现在这里。
     </p>
   </div>
 </template>
@@ -513,17 +504,11 @@ const cardHref = (url: string) => withBase(`/${url}`);
   color: var(--kc-brand);
 }
 
-.kc-qa__missing-render,
-.kc-qa__missing {
+.kc-qa__missing-render {
   margin: 0;
   padding: 14px 18px;
   color: var(--kc-faint);
   font-size: 13px;
-}
-
-.kc-qa--missing {
-  border-style: dashed;
-  background-color: transparent;
 }
 
 .kc-group--unfiled .kc-group__title {

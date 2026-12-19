@@ -41,7 +41,6 @@ import AuthDialog from "./auth/AuthDialog.vue";
 import CommentAuth from "./auth/CommentAuth.vue";
 import GiscusNotice from "./auth/GiscusNotice.vue";
 import { initAuth, useAuth } from "./auth/useAuth";
-import { isCardFile } from "../plugins/knowledgeCardsCore.js";
 
 import { useData, useRoute } from "vitepress";
 
@@ -158,14 +157,15 @@ export default {
         () => (page.value.frontmatter as { profile?: boolean } | undefined)?.profile === true,
       );
       // 知识卡片墙（/cards，@pages/cardsPage.md）由自绘卡片墙接管；
-      // 卡片页本身（06.知识卡片/ 下的普通 md）只额外挂一条返回知识地图的导航
+      // 卡片页本身（frontmatter type: card）只额外挂一条返回卡片墙的导航
       const isKnowledgeCardsPage = computed(
         () => (page.value.frontmatter as { knowledgeCards?: boolean } | undefined)?.knowledgeCards === true,
       );
-      // 注意：rewrites 之后 page.relativePath 是 URL 路径（cards/xxx.md），
-      // 卡片判定要用源文件路径 page.filePath（06.知识卡片/xxx.md）
-      const isKnowledgeCardPage = computed(() =>
-        isCardFile(String(page.value.filePath ?? page.value.relativePath ?? "")),
+      // 卡片页判定看 frontmatter：type: card（index.md 等其它页面不会有这条导航）
+      const isKnowledgeCardPage = computed(
+        () =>
+          (page.value.frontmatter as { type?: string } | undefined)?.type === "card" &&
+          Boolean(page.value.filePath ?? page.value.relativePath),
       );
       // 在线编辑器页面（/write，@pages/writePage.md）由自绘编辑器接管
       const isWritePage = computed(

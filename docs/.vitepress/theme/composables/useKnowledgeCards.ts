@@ -26,20 +26,14 @@ type AssembledCards = ReturnType<typeof assembleKnowledgeCards>;
  * 它们编译成带渲染函数的组件，卡片墙展开答案时直接渲染该组件 —— 公式、代码高亮、
  * wikilink、图片尺寸等全部走站点真实渲染管线，组件里不再实现第二套 markdown 渲染。
  *
- * 知识地图与 README 被 config.ts 的 srcExclude 排除、不会编译成页面组件，所以：
- *   - 页面模块的 glob 必须用负向模式把它们排除（否则 Vite 不知道如何处理原始 md）
- *   - 知识地图另用 `?raw` 拿原文交给解析函数（与 MomentsTimeline.vue 读碎片同思路）
+ * 卡片识别 / 分组 / 排序全部来自 frontmatter（`type: card`、`categories`、`date`），
+ * 不再需要索引文件；README 是说明文档，被 config.ts 的 srcExclude 排除，glob 用负向模式跳过它
+ * （否则 Vite 不知道如何处理原始 md）。
  */
 const cardModules = import.meta.glob(
-  ["/06.知识卡片/**/*.md", "!/06.知识卡片/知识地图.md", "!/06.知识卡片/README.md"],
+  ["/06.知识卡片/**/*.md", "!/06.知识卡片/README.md"],
   { eager: true },
 ) as Record<string, CardModule>;
-
-const indexSources = import.meta.glob("/06.知识卡片/知识地图.md", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-}) as Record<string, string>;
 
 type KnowledgeCardsData = Omit<AssembledCards, "groups"> & {
   /** 分组条目额外挂上渲染组件（卡片墙展开答案时直接渲染） */
@@ -64,8 +58,7 @@ const load = (): KnowledgeCardsData => {
     components[card.relPath] = mod.default;
   }
 
-  const indexRaw = Object.values(indexSources)[0] ?? "";
-  const assembled = assembleKnowledgeCards({ cards, indexRaw });
+  const assembled = assembleKnowledgeCards({ cards });
 
   cached = {
     ...assembled,
@@ -84,12 +77,12 @@ export function useKnowledgeCards() {
 
   return {
     data,
-    /** 按知识地图顺序的分组（末尾可能追加「未归档」） */
+    /** 按 categories 分好的分组（分组名排序，「未分类」在最后） */
     groups: computed(() => data.value.groups),
     /** 当前页面是不是一张卡片（不是则返回 null）；传 page.filePath（源文件路径） */
     findCard: (relativePath: string) =>
       data.value.cardByRel[normalizeRel(relativePath)] ?? null,
-    /** 这张卡片被哪些分组收录（知识地图的分组名，可能多个） */
+    /** 这张卡片出现在哪些分组（即它的 categories，多个） */
     groupsOf: (relativePath: string) =>
       data.value.groupTitlesByRel[normalizeRel(relativePath)] ?? [],
   };

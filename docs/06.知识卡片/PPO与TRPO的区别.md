@@ -4,6 +4,9 @@ title: PPO 和 TRPO 的区别是什么？
 level: L2
 freq: 18
 permalink: /cards/ppo-vs-trpo
+type: card
+categories:
+  - 强化学习基础
 tags:
   - 强化学习
   - 算法原理

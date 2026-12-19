@@ -3,7 +3,10 @@ date: 2026-12-17 15:32:05
 title: 手写 Softmax 并说明数值稳定处理
 level: L1
 freq: 12
-type: code
+type: card
+kind: code
+categories:
+  - 手撕代码
 permalink: /cards/handwrite-softmax
 tags:
   - 手撕代码

@@ -33,11 +33,11 @@ test("collectSecretDocs：扫描 secret 文档并跳过排除目录", async () =
   }
 });
 
-test("真实仓库：公开页面清单里不会有 secret 文档，扫描结果不含数据文件", () => {
+test("真实仓库：README 等非页面文件不进页面清单，也不算私密文档", () => {
   const pages = collectPages(DOCS).map((page) => page.rel);
-  assert.ok(!pages.includes("06.知识卡片/知识地图.md"), "知识地图是数据文件");
+  assert.ok(!pages.includes("06.知识卡片/README.md"), "README 是说明文档，不生成页面");
   assert.ok(Array.isArray(collectSecretDocs(DOCS)));
-  assert.ok(!collectSecretDocs(DOCS).includes("06.知识卡片/知识地图.md"));
+  assert.ok(!collectSecretDocs(DOCS).includes("06.知识卡片/README.md"));
 });
 
 test("接线：构建期排除、/secret 页面、主题与导航都已挂好", async () => {
