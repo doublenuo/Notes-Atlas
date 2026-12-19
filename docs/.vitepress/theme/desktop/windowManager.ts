@@ -25,8 +25,8 @@ export interface WmWindow extends WmRect {
   id: string;
   title: string;
   icon: string;
-  /** 阅读器窗口携带的文章路径（relPath） */
-  payload?: { relPath?: string };
+  /** 阅读器窗口携带的文章路径（relPath）；终端窗口携带要切过去的目录（cwd） */
+  payload?: { relPath?: string; cwd?: string };
   z: number;
   minimized: boolean;
   maximized: boolean;
@@ -49,7 +49,7 @@ export interface WmOpenInit {
   id: string;
   title: string;
   icon: string;
-  payload?: { relPath?: string };
+  payload?: { relPath?: string; cwd?: string };
   w?: number;
   h?: number;
   x?: number;

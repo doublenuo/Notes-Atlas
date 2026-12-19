@@ -55,6 +55,8 @@ interface CommandDef {
 const props = defineProps<{
   windowId?: string;
   listWindows?: () => { id: string; title: string; minimized: boolean }[];
+  /** 文件管理器「在终端中打开」传进来的目录（Linux 绝对路径） */
+  cwd?: string;
 }>();
 
 const emit = defineEmits<{
@@ -118,6 +120,61 @@ const file = (name: string, parent: string, extra: Omit<FileEntry, "kind" | "nam
 const textFile = (name: string, parent: string, content: string): FileEntry =>
   file(name, parent, { load: async () => content, date: "2026-12-19" });
 
+/** docs/ 下的全部 md（排除站点内部目录），用来挂 ~/docs 这棵真实目录树 */
+const DOCS_KEYS = Object.keys(
+  import.meta.glob(["/**/*.md", "!/.vitepress/**", "!/public/**", "!/superpowers/**", "!/404.private/**"]),
+);
+
+interface PostRecord {
+  title?: string;
+  url?: string;
+  date?: string;
+  relativePath?: string;
+  frontmatter?: { categories?: string[] | string };
+}
+
+/**
+ * 把 docs/ 的真实目录结构挂到 ~/docs（与「文件」管理器完全同源）：
+ * 文件名保留磁盘名（01.组会材料/01.组会内容/20251020.md），cat 读原文，open 打开页面。
+ */
+function buildDocsTree(docs: DirEntry, list: PostRecord[]): void {
+  const byRel = new Map<string, PostRecord>();
+  for (const post of list) byRel.set(desktopRelPath(post.relativePath), post);
+  for (const key of DOCS_KEYS) {
+    const rel = key.replace(/^\/+/, "");
+    const segments = rel.split("/");
+    const name = segments.pop() ?? rel;
+    let node = docs;
+    for (const segment of segments) {
+      let next = node.children.find(
+        (child): child is DirEntry => child.kind === "dir" && child.name === segment,
+      );
+      if (!next) {
+        next = dir(segment, node.path);
+        node.children.push(next);
+      }
+      node = next;
+    }
+    const post = byRel.get(rel);
+    node.children.push(
+      file(name, node.path, {
+        title: post?.title ?? name.replace(/\.md$/i, ""),
+        url: post?.url,
+        date: String(post?.date ?? "").slice(0, 10),
+        load: rawModules[`/${rel}`],
+      }),
+    );
+  }
+  const sortDeep = (node: DirEntry): void => {
+    node.children.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+      return a.name.localeCompare(b.name, "zh", { numeric: true });
+    });
+    for (const child of node.children) if (child.kind === "dir") sortDeep(child);
+  };
+  sortDeep(docs);
+}
+
 const slugOf = (url?: string, rel?: string): string => {
   const base = (url || rel || "file").split("/").filter(Boolean).pop() || "file";
   return `${base.replace(/[:#?\s]+/g, "-").replace(/\.html$/i, "")}.md`;
@@ -156,17 +213,15 @@ const vfs = computed<DirEntry>(() => {
   const cards = dir("cards", HOME);
   const pages = dir("pages", HOME);
   const secret = dir("secret", HOME);
+  const docs = dir("docs", HOME);
   home.children.push(weno);
-  weno.children.push(articles, cards, pages, secret);
+  weno.children.push(docs, articles, cards, pages, secret);
   root.children.push(home);
 
-  const list = ((posts.value?.sortPostsByDate ?? []) as Array<{
-    title?: string;
-    url?: string;
-    date?: string;
-    relativePath?: string;
-    frontmatter?: { categories?: string[] | string };
-  }>);
+  const list = (posts.value?.sortPostsByDate ?? []) as PostRecord[];
+
+  // ~/docs：真实 docs/ 目录树（与文件管理器一致）
+  buildDocsTree(docs, list);
 
   // 文章目录：按磁盘顶层分区归组，文件名用 URL slug（便于 cat）
   const sectionDirs = new Map<string, DirEntry>();
@@ -314,6 +369,20 @@ const cwd = ref(HOME);
 const displayCwd = computed(() =>
   cwd.value === HOME ? "~" : cwd.value.startsWith(`${HOME}/`) ? `~${cwd.value.slice(HOME.length)}` : cwd.value,
 );
+
+/** 文件管理器「在终端中打开」：切到传进来的目录（像用户自己敲了一次 cd） */
+function applyCwd(next?: string): void {
+  if (!next) return;
+  const target = normalizePath(cwd.value, next);
+  const entry = lookup(target);
+  if (!entry || entry.kind !== "dir" || target === cwd.value) return;
+  cwd.value = target;
+  push(`${userLabel.value}@${HOSTNAME}:${displayCwd.value}$ cd ${next.replace(HOME, "~")}`, "cmd");
+  emit("title", `${userLabel.value}@${HOSTNAME}: ${displayCwd.value}`);
+  scrollToBottom();
+}
+
+watch(() => props.cwd, applyCwd);
 
 /* ---------- 终端状态 ---------- */
 const lines = ref<OutLine[]>([]);
@@ -1033,6 +1102,7 @@ onMounted(() => {
   push(" * 文档：https://blogs.lovetulin.cn/about", "dim");
   push(" * 输入 help 查看全部命令，ls 浏览文章目录，cat 阅读文章", "dim");
   push("", "plain");
+  applyCwd(props.cwd);
   emit("title", `weno@${HOSTNAME}: ${displayCwd.value}`);
   focusInput();
   scrollToBottom();

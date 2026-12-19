@@ -259,6 +259,10 @@ test("终端：内置命令系统（help / ls / cat / open / clear 等），不�
   ]) {
     assert.ok(term.includes(token), `终端应包含 ${token}`);
   }
+  // ~/docs：与「文件」管理器同源的真实 docs 目录树 + 「在终端中打开」的 cwd
+  for (const token of ["DOCS_KEYS", "buildDocsTree", 'dir("docs", HOME)', "applyCwd", "props.cwd", "desktopRelPath"]) {
+    assert.ok(term.includes(token), `终端应包含 ${token}`);
+  }
   assert.ok(term.includes("is-cmd") && term.includes("#300a24"), "Ubuntu 终端深紫配色与提示符样式");
   assert.ok(!term.includes("<iframe"), "终端不依赖 iframe");
 });
@@ -311,6 +315,37 @@ test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅�
   assert.ok(!fm.includes("SECTION_MAP"), "目录名应来自磁盘结构，而不是映射表");
   assert.ok(!fm.includes("组会材料"), "目录名不硬编码，跟着磁盘走");
   assert.ok(!fm.includes('slugOf'), "文件名保留真实 slug，不再改写");
+  // 右键菜单（Nautilus 风格）：文件 / 文件夹 / 空白 / 侧栏
+  for (const token of [
+    "contextmenu",
+    "entryMenu",
+    "blankMenu",
+    "placeMenu",
+    "fm__menu",
+    "fm__menu-item",
+    "openMenu",
+    "closeMenu",
+    "runItem",
+    "在终端中打开",
+    "复制路径",
+    "复制文件名",
+    "在页面中打开",
+    "刷新",
+    "属性",
+    "navigator.clipboard",
+    "fm__toast",
+    "Escape",
+  ]) {
+    assert.ok(fm.includes(token), `右键菜单应包含 ${token}`);
+  }
+  // 属性对话框（GNOME 属性窗）+ 懒加载字节大小
+  for (const token of ["fm__dialog", "fm__props", "showProperties", "rawLoaders", "TextEncoder", "formatBytes", "只读"]) {
+    assert.ok(fm.includes(token), `属性对话框应包含 ${token}`);
+  }
+  // Linux 路径语义：/home/weno/docs/<真实目录>
+  assert.ok(fm.includes('const DOCS_ROOT = "/home/weno/docs"'), "根目录应是 /home/weno/docs");
+  assert.ok(fm.includes("absOf") && fm.includes("parentOf"), "属性/复制路径要给出 Linux 绝对路径");
+
   // 文件夹图标 + 文档图标（内联 SVG）
   assert.ok(fm.includes('viewBox="0 0 48 48"'), "应用 48px 图标");
   assert.ok(fm.includes("#62a0ea") && fm.includes("#99c1f1"), "文件夹图标用 Adwaita 蓝");
@@ -336,7 +371,9 @@ test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅�
   assert.ok(os.includes("DesktopReaderWindow.vue"), "APP_WINDOWS 应接入阅读器");
   assert.ok(os.includes("function openReader("), "应有 openReader 打开阅读器窗口");
   const wmSrc = read(".vitepress/theme/desktop/windowManager.ts");
-  assert.ok(wmSrc.includes("payload?: { relPath?: string }"), "窗口应携带阅读文章路径");
+  assert.ok(wmSrc.includes("relPath?: string") && wmSrc.includes("cwd?: string"), "窗口 payload 应携带文章路径 / 终端目录");
+  assert.ok(os.includes("openTerminal"), "文件管理器应能「在终端中打开」");
+  assert.ok(os.includes("listeners.openTerminal"), "在终端中打开要接到桌面");
   assert.ok(os.includes("openArticle"), "文件管理器点击文章应转到阅读器");
 
   const icon = read(".vitepress/theme/components/OsAppIcon.vue");

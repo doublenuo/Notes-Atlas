@@ -173,6 +173,9 @@ function windowProps(win: WmWindow): Record<string, unknown> {
   if (win.id === "reader") {
     props.relPath = win.payload?.relPath ?? "";
   }
+  if (win.id === "terminal" && win.payload?.cwd) {
+    props.cwd = win.payload.cwd;
+  }
   return props;
 }
 
@@ -189,6 +192,7 @@ function windowListeners(win: WmWindow): Record<string, unknown> {
   if (win.id === "files") {
     listeners.openArticle = (payload: { relPath: string; title: string }) =>
       openReader(payload.relPath, payload.title);
+    listeners.openTerminal = (payload: { cwd: string }) => openTerminal(payload.cwd);
   }
   if (win.id === "terminal") {
     listeners.openApp = (id: string) => openById(id);
@@ -281,6 +285,25 @@ const appSrc = (app: OSApp) => (isExternal(app) ? app.url : withBase(app.url));
 
 function isRunning(appId: string): boolean {
   return wm.isOpen(appId);
+}
+
+/** 打开终端并切到指定目录（文件管理器「在终端中打开」，Linux 绝对路径） */
+function openTerminal(cwd?: string): void {
+  const existing = wm.find("terminal");
+  if (existing) {
+    if (cwd) wm.setPayload("terminal", { ...existing.payload, cwd });
+    wm.focus("terminal");
+    return;
+  }
+  wm.open({
+    id: "terminal",
+    title: "终端",
+    icon: "💻",
+    payload: cwd ? { cwd } : undefined,
+    w: isMobile.value ? workW.value : Math.min(880, Math.max(560, Math.round(workW.value * 0.62))),
+    h: isMobile.value ? workH.value : Math.min(620, Math.max(360, workH.value - 120)),
+    ...(isMobile.value ? { x: 0, y: 0 } : {}),
+  });
 }
 
 /** 打开阅读器窗口并加载指定文章；已有阅读器窗口时复用它切换到新文章 */
