@@ -62,8 +62,7 @@ test("接线：构建期排除、/secret 页面、主题与导航都已挂好", 
   const theme = await read(".vitepress/theme/index.ts");
   assert.ok(theme.includes("h(SecretDocsPage)"), "theme 应把 /secret 交给 SecretDocsPage");
 
-  const nav = config;
-  assert.ok(nav.includes('link: "/secret"'), "导航应提供私密文档入口");
+  assert.ok(!config.includes('link: "/secret"'), "导航不应暴露私密文档入口（/secret 只能直接访问）");
 });
 
 test("端口约定：前端调用 /api/secret，gateway 提供对应路由", async () => {

@@ -341,8 +341,7 @@ export default withPwa(defineConfig({
           { text: "📋 文章清单", link: "/articles" },
           { text: "🗂️ 归档资源", link: "/archives" },
           { text: "🗃️ 文章分类", link: "/categories" },
-          { text: "🏷️ 标签云", link: "/tags" },
-          { text: "🔒 私密文档", link: "/secret" }
+          { text: "🏷️ 标签云", link: "/tags" }
         ]
       }
     ],
