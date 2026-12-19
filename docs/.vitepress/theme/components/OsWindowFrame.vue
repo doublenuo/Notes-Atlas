@@ -26,6 +26,7 @@ const emit = defineEmits<{
   (e: "maximize"): void;
   (e: "drag-start", event: PointerEvent): void;
   (e: "resize-start", event: PointerEvent, dir: WmResizeDir): void;
+  (e: "menu", event: MouseEvent): void;
 }>();
 
 /** 8 向缩放手柄：四边 + 四角 */
@@ -76,7 +77,12 @@ function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
     :aria-label="win.title"
     @pointerdown="emit('focus')"
   >
-    <header class="os-window__bar" @pointerdown="onBarPointerDown" @dblclick="emit('maximize')">
+    <header
+      class="os-window__bar"
+      @pointerdown="onBarPointerDown"
+      @dblclick="emit('maximize')"
+      @contextmenu.prevent.stop="emit('menu', $event)"
+    >
       <span class="os-window__slot" aria-hidden="true"></span>
       <h2 class="os-window__title">
         <OsAppIcon class="os-window__icon" :name="win.id" :size="17" aria-hidden="true" />

@@ -565,6 +565,96 @@ test("窗口状态机行为：聚焦历史 / 最大化 / Ubuntu 半屏贴靠 / �
   assert.equal(wm.active.value, null, "全关掉后没有活动窗口");
 });
 
+test("操作系统化：锁屏 / 通知中心 / 日历 / 快速设置 / 右键菜单 / 设置应用", () => {
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+
+  // 锁屏（Super+L、空闲自动锁屏）
+  for (const token of [
+    "DesktopLockScreen.vue",
+    "DesktopLockScreenComp",
+    "const locked = ref(false)",
+    "lockScreen",
+    "unlockScreen",
+    "autoLock",
+    "IDLE_LOCK_MS",
+    "os-lock",
+    "markActivity",
+  ]) {
+    assert.ok(os.includes(token), `桌面应包含锁屏能力 ${token}`);
+  }
+  const lock = read(".vitepress/theme/components/DesktopLockScreen.vue");
+  for (const token of ["lock__clock", "lock__date", "lock__avatar", "解锁", "emit('unlock')"]) {
+    assert.ok(lock.includes(token), `锁屏组件应包含 ${token}`);
+  }
+
+  // 通知中心 + toast
+  for (const token of ["notify(", "notifications", "dismissNotice", "clearNotices", "toasts", "dnd", "os-toast"]) {
+    assert.ok(os.includes(token), `应有通知系统 ${token}`);
+  }
+
+  // 日历（时钟面板）
+  for (const token of ["calDays", "shiftMonth", "calTitle", "WEEKDAYS", "os-cal__day", "is-today", "os-cal__grid"]) {
+    assert.ok(os.includes(token), `时钟面板应有日历 ${token}`);
+  }
+
+  // 快速设置面板（勿扰 / 自动锁屏 / 壁纸 / 运行指示 / 全屏 / 设置 + 两个滑块）
+  for (const token of [
+    "os-qs__tile",
+    "os-qs__slider",
+    "勿扰模式",
+    "自动锁屏",
+    "toggleFullscreen",
+    "showIndicator",
+    "setDimFrom",
+    "setDockSizeFrom",
+    "os-topbar__quick",
+    "os-topbar__layout",
+  ]) {
+    assert.ok(os.includes(token), `快速设置应包含 ${token}`);
+  }
+
+  // 右键菜单：桌面 / 图标 / Dock / 窗口标题栏
+  for (const token of [
+    "os-ctx",
+    "openCtx",
+    "closeCtx",
+    "runCtx",
+    "desktopMenu",
+    "appMenu",
+    "dockMenu",
+    "windowMenu",
+    "contextmenu",
+    "锁定屏幕",
+    "显示桌面",
+  ]) {
+    assert.ok(os.includes(token), `右键菜单应包含 ${token}`);
+  }
+  const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
+  assert.ok(frame.includes('emit(\'menu\', $event)'), "窗口标题栏要能右键");
+
+  // 设置应用
+  assert.ok(os.includes('id: "settings", name: "设置"'), "应用清单应含设置");
+  assert.ok(os.includes("DesktopSettingsWindow.vue"), "APP_WINDOWS 应接入设置");
+  assert.ok(os.includes("selectWallpaper") && os.includes("dockSizeChange"), "设置要能同步回桌面");
+  const settings = read(".vitepress/theme/components/DesktopSettingsWindow.vue");
+  for (const token of ["外观", "Dock", "快捷键", "关于本机", "dim-change", "dock-size-change", "indicator-change", "hardwareConcurrency"]) {
+    assert.ok(settings.includes(token), `设置应用应包含 ${token}`);
+  }
+  const icon = read(".vitepress/theme/components/OsAppIcon.vue");
+  assert.ok(icon.includes("settings:"), "图标表应含设置图标");
+
+  // 快捷键：Super+L / W / D / ←→ 贴靠
+  for (const token of [
+    'key.toLowerCase() === "l"',
+    'key.toLowerCase() === "w"',
+    'key.toLowerCase() === "d"',
+    'key === "ArrowLeft" || key === "ArrowRight"',
+    'key === "ArrowLeft" ? "left" : "right"',
+  ]) {
+    assert.ok(os.includes(token), `快捷键应包含 ${token}`);
+  }
+});
+
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
   for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
     const src = read(`.vitepress/theme/components/${file}`);

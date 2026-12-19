@@ -94,6 +94,9 @@ const APP_ALIAS: Record<string, string> = {
   privacy: "隐私政策",
   disclaimer: "免责声明",
   home: "欢迎",
+  settings: "设置",
+  files: "文件",
+  terminal: "终端",
 };
 
 /* ---------- 虚拟文件系统 ---------- */

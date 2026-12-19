@@ -178,6 +178,12 @@ const ICONS: Record<string, IconSpec> = {
       <circle cx="16" cy="32" r="3" fill="#fff"/>
       <path d="M15 21a12 12 0 0 1 12 12M15 12.5a20.5 20.5 0 0 1 20.5 20.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>`,
   },
+  settings: {
+    bg: "#5e5c64",
+    body: `
+      <circle cx="24" cy="24" r="7.4" fill="none" stroke="#fff" stroke-width="3.2"/>
+      <path d="M24 8.6v4.6M24 34.8v4.6M8.6 24h4.6M34.8 24h4.6M13.1 13.1l3.2 3.2M31.7 31.7l3.2 3.2M34.9 13.1l-3.2 3.2M16.3 31.7l-3.2 3.2" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>`,
+  },
   files: {
     bg: "#3584e4",
     body: `
