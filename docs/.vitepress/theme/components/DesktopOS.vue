@@ -7,7 +7,7 @@ import { useAuth } from "../auth/useAuth";
 /**
  * Web 桌面（/，见 docs/index.md 的 desktop: true）—— GNOME / Ubuntu 风格（浅色 Adwaita）：
  *   顶部面板：左「活动」（含全屏应用概览与搜索）、中间时钟、右侧托盘/系统菜单
- *   左侧 Dock：常用应用竖向排列 + 底部「显示应用程序」
+ *   底部 Dock：常用应用横向居中排列（薄板悬浮在桌面底部）+ 末尾「显示应用程序」
  *   窗口：Adwaita 浅色标题栏（标题居中、右上角最小化 / 最大化 / 关闭），可拖拽、缩放、双击最大化
  * 窗口内容全部是原生 Vue 组件（文章清单/阅读、知识卡片、私密文档、在线编辑器、朋友圈、静态页面…），
  * 不用 iframe —— 应用界面直接渲染在窗口里，状态与桌面共享同一份（见 APP_WINDOWS 映射表）。
@@ -201,8 +201,6 @@ const viewport = reactive({ w: 1280, h: 800 });
 const isMobile = computed(() => viewport.w <= 820);
 const workW = computed(() => viewport.w);
 const workH = computed(() => Math.max(240, viewport.h - TOPBAR_H));
-/** 左侧 Dock 宽度（桌面端窗口默认避开它） */
-const dockOffset = computed(() => (isMobile.value ? 0 : 84));
 
 const windows = ref<OSWindow[]>([]);
 const zTop = ref(100);
@@ -258,18 +256,15 @@ function openApp(app: OSApp): void {
     return;
   }
 
-  const availW = Math.max(360, workW.value - dockOffset.value);
+  const availW = Math.max(360, workW.value);
   const w = isMobile.value ? workW.value : Math.min(1040, Math.max(560, Math.round(availW * 0.8)));
+  // 底部 Dock 约占 70px，窗口默认高度给它留出来
   const h = isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84));
   const step = spawnIndex.value % 6;
   spawnIndex.value += 1;
   const x = isMobile.value
     ? 0
-    : clamp(
-        dockOffset.value + Math.round((availW - w) / 2) + step * 26 - 52,
-        dockOffset.value,
-        Math.max(dockOffset.value, viewport.w - w - 10),
-      );
+    : clamp(Math.round((availW - w) / 2) + step * 26 - 52, 10, Math.max(10, viewport.w - w - 10));
   const y = isMobile.value ? 0 : clamp(18 + step * 22, 6, Math.max(6, workH.value - h - 10));
 
   zTop.value += 1;
@@ -552,7 +547,7 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <!-- 左侧 Dock（Ubuntu Dock 风格） -->
+    <!-- 底部 Dock（水平居中） -->
     <nav class="os-dock" aria-label="Dock">
       <button
         v-for="app in dockApps"
@@ -943,25 +938,25 @@ onBeforeUnmount(() => {
   background: #e8e7eb;
 }
 
-/* ---------- 左侧 Dock（Ubuntu Dock） ---------- */
+/* ---------- 底部 Dock（水平居中） ---------- */
 .os-dock {
   position: absolute;
-  top: 50%;
-  left: 8px;
+  bottom: 10px;
+  left: 50%;
   z-index: 500;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
-  max-height: calc(100vh - 60px);
-  padding: 8px 6px;
-  overflow-y: auto;
+  max-width: calc(100vw - 20px);
+  padding: 7px 9px;
+  overflow-x: auto;
   border-radius: 16px;
   background: rgba(24, 22, 28, 0.62);
   box-shadow: 0 18px 44px -16px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(18px) saturate(1.4);
   scrollbar-width: none;
-  transform: translateY(-50%);
+  transform: translateX(-50%);
 }
 
 .os-dock::-webkit-scrollbar {
@@ -970,9 +965,9 @@ onBeforeUnmount(() => {
 
 .os-dock__sep {
   flex: none;
-  width: 28px;
-  height: 1px;
-  margin: 2px 0;
+  width: 1px;
+  height: 26px;
+  margin: 0 2px;
   background: rgba(255, 255, 255, 0.22);
 }
 
@@ -1001,12 +996,14 @@ onBeforeUnmount(() => {
 
 .os-dock__item.is-running::before {
   position: absolute;
-  left: -4px;
-  width: 3px;
-  height: 22px;
-  border-radius: 2px;
+  bottom: -5px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
   background: #f6d32d;
   content: "";
+  transform: translateX(-50%);
 }
 
 .os-dock__glyph {
@@ -1028,8 +1025,8 @@ onBeforeUnmount(() => {
 
 .os-dock__tip {
   position: absolute;
-  top: 50%;
-  left: calc(100% + 12px);
+  bottom: calc(100% + 10px);
+  left: 50%;
   padding: 4px 9px;
   border-radius: 7px;
   background: rgba(20, 18, 24, 0.92);
@@ -1038,7 +1035,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-50%) translateX(-4px);
+  transform: translateX(-50%) translateY(4px);
   transition:
     opacity 0.14s ease,
     transform 0.14s ease;
@@ -1047,7 +1044,7 @@ onBeforeUnmount(() => {
 .os-dock__item:hover .os-dock__tip,
 .os-dock__item:focus-visible .os-dock__tip {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  transform: translateX(-50%) translateY(0);
 }
 
 /* ---------- 窗口（Adwaita 浅色） ---------- */
@@ -1365,14 +1362,11 @@ onBeforeUnmount(() => {
   }
 
   .os-dock {
-    top: auto;
-    right: 10px;
-    bottom: 10px;
-    left: 10px;
-    flex-direction: row;
-    max-height: none;
-    padding: 6px 8px;
-    transform: none;
+    bottom: 6px;
+    gap: 3px;
+    max-width: calc(100vw - 16px);
+    padding: 5px 7px;
+    border-radius: 14px;
   }
 
   .os-dock__item {
@@ -1382,20 +1376,6 @@ onBeforeUnmount(() => {
 
   .os-dock__glyph {
     font-size: 19px;
-  }
-
-  .os-dock__item.is-running::before {
-    top: -4px;
-    left: 50%;
-    width: 18px;
-    height: 3px;
-    transform: translateX(-50%);
-  }
-
-  .os-dock__sep {
-    width: 1px;
-    height: 26px;
-    margin: 0 2px;
   }
 
   .os-dock__tip {

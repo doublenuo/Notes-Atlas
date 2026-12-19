@@ -146,6 +146,16 @@ test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita �
   assert.ok(os.includes('"_blank"'), "外链应新开标签");
 });
 
+test("Dock 默认在底部居中（横向排列）", () => {
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  const dockBlock = os.slice(os.indexOf(".os-dock {"), os.indexOf(".os-dock::-webkit-scrollbar"));
+  assert.ok(dockBlock.includes("bottom: 10px"), "Dock 应贴在底部");
+  assert.ok(dockBlock.includes("left: 50%") && dockBlock.includes("translateX(-50%)"), "Dock 应水平居中");
+  assert.ok(dockBlock.includes("flex-direction: row"), "Dock 应为横向排列");
+  assert.ok(!dockBlock.includes("translateY(-50%)"), "不再是左侧竖向 Dock");
+  assert.ok(!os.includes("dockOffset"), "窗口默认位置不再为左侧 Dock 让位");
+});
+
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
   for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
     const src = read(`.vitepress/theme/components/${file}`);
