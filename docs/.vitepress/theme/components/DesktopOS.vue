@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import type { Component } from "vue";
 import { withBase } from "vitepress";
 import { useAuth } from "../auth/useAuth";
 import OsAppIcon from "./OsAppIcon.vue";
+import OsWindowFrame from "./OsWindowFrame.vue";
+import { useDesktopWindows } from "../desktop/useWindowManager";
+import type { WmWindow } from "../desktop/windowManager";
 
 /**
  * Web 桌面（/，见 docs/index.md 的 desktop: true）—— GNOME / Ubuntu 风格（浅色 Adwaita）：
@@ -156,17 +159,17 @@ const APP_WINDOWS: Record<string, WindowContent> = {
   reader: { component: DesktopReaderWindowComp },
 };
 
-function windowContent(win: OSWindow): WindowContent {
+function windowContent(win: WmWindow): WindowContent {
   return APP_WINDOWS[win.id] ?? APP_WINDOWS.home!;
 }
 
-function windowProps(win: OSWindow): Record<string, unknown> {
+function windowProps(win: WmWindow): Record<string, unknown> {
   const props: Record<string, unknown> = { ...(windowContent(win).props ?? {}) };
   if (win.id === "terminal") {
     // 终端里 ps / kill / open 要用到的桌面能力
     props.windowId = win.id;
     props.listWindows = () =>
-      windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
+      wm.windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
   }
   if (win.id === "reader") {
     props.relPath = win.payload?.relPath ?? "";
@@ -174,7 +177,7 @@ function windowProps(win: OSWindow): Record<string, unknown> {
   return props;
 }
 
-function windowListeners(win: OSWindow): Record<string, unknown> {
+function windowListeners(win: WmWindow): Record<string, unknown> {
   const listeners: Record<string, unknown> = {};
   if (windowContent(win).syncTitle) {
     listeners.title = (title: string) => {
@@ -191,7 +194,7 @@ function windowListeners(win: OSWindow): Record<string, unknown> {
   if (win.id === "terminal") {
     listeners.openApp = (id: string) => openById(id);
     listeners.closeWindow = (id: string) => {
-      const target = windows.value.find((item) => item.id === id);
+      const target = wm.find(id);
       if (target) closeWindow(target);
     };
     listeners.cycleWallpaper = () => cycleWallpaper();
@@ -218,39 +221,39 @@ const WALLPAPERS = [
   },
 ];
 
-/** 顶部面板高度（窗口层的坐标原点在它下方） */
-const TOPBAR_H = 32;
+/** 窗口管理器（状态机 + DOM 控制器，参考 wmkit 的分层：见 theme/desktop/） */
+const {
+  wm,
+  isMobile,
+  workW,
+  workH,
+  drag,
+  snapRect,
+  switcher,
+  switcherList,
+  cycleSwitcher,
+  commitSwitcher,
+  cancelSwitcher,
+  startDrag,
+  startResize,
+  attach,
+} = useDesktopWindows();
 
-interface OSWindow {
-  id: string;
-  title: string;
-  icon: string;
-  /** 阅读器窗口携带的文章路径（relPath） */
-  payload?: { relPath?: string };
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  z: number;
-  minimized: boolean;
-  maximized: boolean;
-  prev: { x: number; y: number; w: number; h: number } | null;
-}
-
-const viewport = reactive({ w: 1280, h: 800 });
-const isMobile = computed(() => viewport.w <= 820);
-const workW = computed(() => viewport.w);
-const workH = computed(() => Math.max(240, viewport.h - TOPBAR_H));
-
-const windows = ref<OSWindow[]>([]);
-const zTop = ref(100);
-const spawnIndex = ref(0);
-const drag = reactive({ id: "", mode: "" as "" | "move" | "resize", startX: 0, startY: 0, fromX: 0, fromY: 0 });
+const windows = wm.windows;
+/** 当前聚焦窗口（状态机的活动窗口） */
+const focusedWindow = computed<WmWindow | null>(() => wm.active.value);
 
 const clockText = ref("");
 const dateText = ref("");
 const wallpaperIndex = ref(0);
 const wallpaperStyle = computed(() => ({ background: WALLPAPERS[wallpaperIndex.value]!.background }));
+
+/** 贴靠预览矩形（拖到顶部 → 最大化区域，左右边 → 半屏区域） */
+const snapStyle = computed(() => {
+  const rect = snapRect.value;
+  if (!rect) return {};
+  return { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` };
+});
 
 /** 全屏应用概览（GNOME「活动」/ 显示应用程序） */
 const overviewOpen = ref(false);
@@ -270,61 +273,36 @@ const filteredApps = computed(() => {
   return APPS.filter((app) => app.name.toLowerCase().includes(q) || app.id.toLowerCase().includes(q));
 });
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-
 const isExternal = (app: OSApp) => Boolean(app.external) && /^https?:/i.test(app.url);
 const appSrc = (app: OSApp) => (isExternal(app) ? app.url : withBase(app.url));
 
 function isRunning(appId: string): boolean {
-  return windows.value.some((win) => win.id === appId);
+  return wm.isOpen(appId);
 }
 
 /** 打开阅读器窗口并加载指定文章；已有阅读器窗口时复用它切换到新文章 */
 function openReader(relPath: string, title: string): void {
-  const existing = windows.value.find((win) => win.id === "reader");
+  const existing = wm.find("reader");
   if (existing) {
-    existing.payload = { relPath };
-    existing.title = title || "阅读器";
-    existing.minimized = false;
-    focusWindow(existing);
+    wm.setPayload("reader", { relPath });
+    wm.setTitle("reader", title || "阅读器");
+    wm.focus("reader");
     return;
   }
-  const availW = Math.max(360, workW.value);
-  const w = isMobile.value ? workW.value : Math.min(920, Math.max(520, Math.round(availW * 0.68)));
-  const h = isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84));
-  const step = spawnIndex.value % 6;
-  spawnIndex.value += 1;
-  zTop.value += 1;
-  windows.value.push({
+  wm.open({
     id: "reader",
     title: title || "阅读器",
     icon: "📖",
     payload: { relPath },
-    x: isMobile.value
-      ? 0
-      : clamp(Math.round((availW - w) / 2) + step * 26 - 40, 10, Math.max(10, viewport.w - w - 10)),
-    y: isMobile.value ? 0 : clamp(18 + step * 22, 6, Math.max(6, workH.value - h - 10)),
-    w,
-    h,
-    z: zTop.value,
-    minimized: false,
-    maximized: false,
-    prev: null,
+    w: isMobile.value ? workW.value : Math.min(920, Math.max(520, Math.round(workW.value * 0.68))),
+    h: isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84)),
+    ...(isMobile.value ? { x: 0, y: 0 } : {}),
   });
 }
 
-/** 当前聚焦窗口：z 最大的未最小化窗口 */
-const focusedWindow = computed<OSWindow | null>(() => {
-  const open = windows.value.filter((win) => !win.minimized);
-  if (!open.length) return null;
-  return open.reduce((top, win) => (win.z > top.z ? win : top), open[0]!);
-});
-
-/** 窗口切换（GNOME：Super+Tab / Super+`）——把最底层窗口提到最前 */
+/** 窗口切换（GNOME：Super+Tab / Super+`）——按住时切换器高亮，松手时聚焦 */
 function cycleWindow(): void {
-  const open = windows.value.filter((win) => !win.minimized).sort((a, b) => a.z - b.z);
-  if (open.length < 2) return;
-  focusWindow(open[0]!);
+  cycleSwitcher();
 }
 
 /** Dock 点击 / Super+数字：GNOME 行为 —— 未打开则启动，已打开则聚焦，已聚焦则最小化 */
@@ -333,7 +311,7 @@ function activateApp(app: OSApp): void {
     window.open(appSrc(app), "_blank", "noopener,noreferrer");
     return;
   }
-  const existing = windows.value.find((win) => win.id === app.id);
+  const existing = wm.find(app.id);
   if (!existing) {
     openApp(app);
     return;
@@ -346,10 +324,8 @@ function activateApp(app: OSApp): void {
   else focusWindow(existing);
 }
 
-function focusWindow(win: OSWindow): void {
-  if (win.minimized) win.minimized = false;
-  zTop.value += 1;
-  win.z = zTop.value;
+function focusWindow(win: WmWindow): void {
+  wm.focus(win.id);
 }
 
 function openApp(app: OSApp): void {
@@ -357,36 +333,17 @@ function openApp(app: OSApp): void {
     window.open(appSrc(app), "_blank", "noopener,noreferrer");
     return;
   }
-  const existing = windows.value.find((win) => win.id === app.id);
-  if (existing) {
-    focusWindow(existing);
+  if (wm.isOpen(app.id)) {
+    wm.focus(app.id);
     return;
   }
-
-  const availW = Math.max(360, workW.value);
-  const w = isMobile.value ? workW.value : Math.min(1040, Math.max(560, Math.round(availW * 0.8)));
-  // 底部 Dock 约占 70px，窗口默认高度给它留出来
-  const h = isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84));
-  const step = spawnIndex.value % 6;
-  spawnIndex.value += 1;
-  const x = isMobile.value
-    ? 0
-    : clamp(Math.round((availW - w) / 2) + step * 26 - 52, 10, Math.max(10, viewport.w - w - 10));
-  const y = isMobile.value ? 0 : clamp(18 + step * 22, 6, Math.max(6, workH.value - h - 10));
-
-  zTop.value += 1;
-  windows.value.push({
+  wm.open({
     id: app.id,
     title: app.name,
     icon: app.icon,
-    x,
-    y,
-    w,
-    h,
-    z: zTop.value,
-    minimized: false,
-    maximized: false,
-    prev: null,
+    w: isMobile.value ? workW.value : Math.min(1040, Math.max(560, Math.round(workW.value * 0.8))),
+    h: isMobile.value ? workH.value : Math.min(760, Math.max(380, workH.value - 84)),
+    ...(isMobile.value ? { x: 0, y: 0 } : {}),
   });
 }
 
@@ -395,85 +352,17 @@ function openById(id: string): void {
   if (app) openApp(app);
 }
 
-function closeWindow(win: OSWindow): void {
-  windows.value = windows.value.filter((item) => item.id !== win.id);
+function closeWindow(win: WmWindow): void {
+  wm.close(win.id);
 }
 
-function minimizeWindow(win: OSWindow): void {
-  win.minimized = true;
+function minimizeWindow(win: WmWindow): void {
+  wm.minimize(win.id);
 }
 
-function toggleMaximize(win: OSWindow): void {
+function toggleMaximize(win: WmWindow): void {
   if (isMobile.value) return;
-  if (win.maximized && win.prev) {
-    win.x = win.prev.x;
-    win.y = win.prev.y;
-    win.w = win.prev.w;
-    win.h = win.prev.h;
-    win.maximized = false;
-    win.prev = null;
-    return;
-  }
-  win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
-  win.x = 0;
-  win.y = 0;
-  win.w = workW.value;
-  win.h = Math.max(200, workH.value - 6);
-  win.maximized = true;
-}
-
-function windowStyle(win: OSWindow) {
-  return {
-    left: `${win.x}px`,
-    top: `${win.y}px`,
-    width: `${win.w}px`,
-    height: `${win.h}px`,
-    zIndex: win.z,
-  };
-}
-
-function startDrag(event: PointerEvent, win: OSWindow): void {
-  if (isMobile.value || event.button !== 0) return;
-  focusWindow(win);
-  drag.id = win.id;
-  drag.mode = "move";
-  drag.startX = event.clientX;
-  drag.startY = event.clientY;
-  drag.fromX = win.x;
-  drag.fromY = win.y;
-  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-}
-
-function startResize(event: PointerEvent, win: OSWindow): void {
-  if (isMobile.value || win.maximized) return;
-  focusWindow(win);
-  drag.id = win.id;
-  drag.mode = "resize";
-  drag.startX = event.clientX;
-  drag.startY = event.clientY;
-  drag.fromX = win.w;
-  drag.fromY = win.h;
-  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-}
-
-function onPointerMove(event: PointerEvent): void {
-  if (!drag.id) return;
-  const win = windows.value.find((item) => item.id === drag.id);
-  if (!win) return;
-  const dx = event.clientX - drag.startX;
-  const dy = event.clientY - drag.startY;
-  if (drag.mode === "move" && !win.maximized) {
-    win.x = clamp(drag.fromX + dx, -win.w + 140, workW.value - 140);
-    win.y = clamp(drag.fromY + dy, 0, Math.max(0, workH.value - 52));
-  } else if (drag.mode === "resize") {
-    win.w = clamp(drag.fromX + dx, 360, Math.max(360, workW.value - win.x));
-    win.h = clamp(drag.fromY + dy, 260, Math.max(260, workH.value - win.y - 8));
-  }
-}
-
-function onPointerUp(): void {
-  drag.id = "";
-  drag.mode = "";
+  wm.toggleMaximize(win.id);
 }
 
 function openOverview(): void {
@@ -528,7 +417,8 @@ function onKeydown(event: KeyboardEvent): void {
   const alt = event.altKey;
 
   if (key === "Escape") {
-    if (overviewOpen.value) closeOverview();
+    if (switcher.open) cancelSwitcher();
+    else if (overviewOpen.value) closeOverview();
     else if (panel.value) panel.value = "";
     return;
   }
@@ -591,43 +481,35 @@ function onKeydown(event: KeyboardEvent): void {
     }
     return;
   }
-  // Super/Alt + `（或 Tab）切换窗口
+  // Super/Alt + `（或 Tab）切换窗口：按住时切换器高亮，松手确认
   if ((meta || alt) && (key === "`" || key === "Tab")) {
     event.preventDefault();
     cycleWindow();
   }
 }
 
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-
-function syncViewport(): void {
-  viewport.w = window.innerWidth;
-  viewport.h = window.innerHeight;
-  for (const win of windows.value) {
-    if (win.maximized) continue;
-    win.x = clamp(win.x, -win.w + 140, Math.max(0, workW.value - 140));
-    win.y = clamp(win.y, 0, Math.max(0, workH.value - 52));
-  }
+/** 松开 Alt / Super / Shift → 确认窗口切换（GNOME 的 switcher 行为） */
+function onKeyup(event: KeyboardEvent): void {
+  if (event.key === "Alt" || event.key === "Meta" || event.key === "Shift") commitSwitcher();
 }
 
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+
+let detachPointer: (() => void) | undefined;
+
 onMounted(() => {
-  syncViewport();
+  detachPointer = attach();
   tick();
-  window.addEventListener("resize", syncViewport);
-  window.addEventListener("pointermove", onPointerMove);
-  window.addEventListener("pointerup", onPointerUp);
-  window.addEventListener("pointercancel", onPointerUp);
   window.addEventListener("keydown", onKeydown);
+  window.addEventListener("keyup", onKeyup);
   clockTimer = setInterval(tick, 15_000);
 });
 
 onBeforeUnmount(() => {
   if (clockTimer) clearInterval(clockTimer);
-  window.removeEventListener("resize", syncViewport);
-  window.removeEventListener("pointermove", onPointerMove);
-  window.removeEventListener("pointerup", onPointerUp);
-  window.removeEventListener("pointercancel", onPointerUp);
+  detachPointer?.();
   window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("keyup", onKeyup);
 });
 </script>
 
@@ -650,72 +532,56 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- 窗口层 -->
+    <!-- 窗口层：窗口外观见 OsWindowFrame.vue，几何/层叠由 windowManager 状态机负责 -->
     <div class="os-windows">
-      <section
+      <!-- 拖到屏幕边缘时的贴靠预览（Ubuntu 的平铺提示） -->
+      <div v-if="snapRect" class="os-snap" :style="snapStyle" aria-hidden="true"></div>
+
+      <OsWindowFrame
         v-for="win in windows"
         v-show="!win.minimized"
         :key="win.id"
-        class="os-window"
-        :class="{ 'is-max': win.maximized, 'is-dragging': drag.id === win.id, 'is-active': focusedWindow?.id === win.id }"
-        :style="windowStyle(win)"
-        @pointerdown="focusWindow(win)"
+        :win="win"
+        :active="focusedWindow?.id === win.id"
+        :dragging="drag.id === win.id"
+        @focus="focusWindow(win)"
+        @close="closeWindow(win)"
+        @minimize="minimizeWindow(win)"
+        @maximize="toggleMaximize(win)"
+        @drag-start="startDrag($event, win)"
+        @resize-start="(event, dir) => startResize(event, win, dir)"
       >
-        <header class="os-window__bar" @pointerdown="startDrag($event, win)" @dblclick="toggleMaximize(win)">
-          <span class="os-window__slot" aria-hidden="true"></span>
-          <h2 class="os-window__title">
-            <OsAppIcon class="os-window__icon" :name="win.id" :size="17" aria-hidden="true" />
-            {{ win.title }}
-          </h2>
-          <div class="os-window__controls">
-            <button
-              class="os-win-btn"
-              type="button"
-              title="最小化"
-              aria-label="最小化"
-              @pointerdown.stop
-              @click.stop="minimizeWindow(win)"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
-            </button>
-            <button
-              class="os-win-btn"
-              type="button"
-              :title="win.maximized ? '还原' : '最大化'"
-              :aria-label="win.maximized ? '还原' : '最大化'"
-              @pointerdown.stop
-              @click.stop="toggleMaximize(win)"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="3.5" y="3.5" width="9" height="9" rx="1.4" />
-              </svg>
-            </button>
-            <button
-              class="os-win-btn os-win-btn--close"
-              type="button"
-              title="关闭"
-              aria-label="关闭"
-              @pointerdown.stop
-              @click.stop="closeWindow(win)"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-            </button>
-          </div>
-        </header>
-        <div class="os-window__body">
-          <component
-            :is="windowContent(win).component"
-            v-bind="windowProps(win)"
-            v-on="windowListeners(win)"
+        <component
+          :is="windowContent(win).component"
+          v-bind="windowProps(win)"
+          v-on="windowListeners(win)"
+        />
+      </OsWindowFrame>
+
+      <!-- 窗口切换器（Super/Alt + ` 或 Tab）：按住高亮，松手确认 -->
+      <div v-if="switcher.open" class="os-switcher" role="dialog" aria-label="切换窗口">
+        <div class="os-switcher__card">
+          <OsAppIcon
+            v-if="switcherList[switcher.index]"
+            class="os-switcher__preview"
+            :name="switcherList[switcher.index]!.id"
+            :size="72"
+            aria-hidden="true"
           />
+          <p class="os-switcher__name">{{ switcherList[switcher.index]?.title ?? "" }}</p>
+          <ul class="os-switcher__list">
+            <li
+              v-for="(item, index) in switcherList"
+              :key="item.id"
+              class="os-switcher__item"
+              :class="{ 'is-current': index === switcher.index }"
+            >
+              <OsAppIcon :name="item.id" :size="20" aria-hidden="true" />
+              <span class="os-switcher__item-name">{{ item.title }}</span>
+            </li>
+          </ul>
         </div>
-        <span
-          v-if="!isMobile && !win.maximized"
-          class="os-resize"
-          aria-hidden="true"
-          @pointerdown="startResize($event, win)"
-        ></span>
-      </section>
+      </div>
     </div>
 
     <!-- 底部 Dock（水平居中） -->
@@ -1236,168 +1102,94 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.os-window {
+/* 窗口外观（Yaru 浅色圆角、headerbar、窗口按钮、8 向缩放手柄）在 OsWindowFrame.vue 里 */
+
+/* 贴靠预览：拖到顶部 / 左右边缘时提示窗口将落在哪 */
+.os-snap {
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  z-index: 90;
+  border: 2px solid rgba(255, 255, 255, 0.6);
   border-radius: 12px;
-  background: #fff;
-  box-shadow:
-    0 24px 60px -18px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(0, 0, 0, 0.08);
-  color: #1f1f1f;
-  pointer-events: auto;
-  animation: os-window-in 0.16s ease-out;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  transition:
+    left 0.12s ease,
+    top 0.12s ease,
+    width 0.12s ease,
+    height 0.12s ease;
 }
 
-.os-window.is-dragging {
-  box-shadow:
-    0 34px 80px -18px rgba(0, 0, 0, 0.58),
-    0 0 0 1px rgba(0, 0, 0, 0.12);
-}
-
-/* Adwaita 失焦窗口：标题栏更浅、标题变灰 */
-.os-window:not(.is-active) {
-  box-shadow:
-    0 12px 30px -16px rgba(0, 0, 0, 0.42),
-    0 0 0 1px rgba(0, 0, 0, 0.07);
-}
-
-.os-window:not(.is-active) .os-window__bar {
-  background: #f3f3f5;
-}
-
-.os-window:not(.is-active) .os-window__title {
-  color: #5e5c64;
-}
-
-@keyframes os-window-in {
-  from {
-    opacity: 0;
-    transform: scale(0.98) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-.os-window__bar {
-  display: grid;
-  flex: none;
-  grid-template-columns: 86px minmax(0, 1fr) 86px;
-  align-items: center;
-  height: 46px;
-  padding: 0 8px;
-  background: #ebebed;
-  border-bottom: 1px solid #d8d7dc;
-  cursor: grab;
-  touch-action: none;
-}
-
-.os-window.is-max .os-window__bar {
-  cursor: default;
-}
-
-.os-window__slot {
-  height: 100%;
-}
-
-.os-window__title {
+/* 窗口切换器（GNOME switcher）：屏幕中央的毛玻璃卡片 */
+.os-switcher {
+  position: absolute;
+  inset: 0;
+  z-index: 900;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.3;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.os-switcher__card {
+  min-width: 264px;
+  max-width: min(440px, 88vw);
+  padding: 22px 24px 18px;
+  border-radius: 20px;
+  background: rgba(24, 22, 30, 0.74);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 26px 60px -18px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(22px) saturate(1.4);
+  color: #fff;
   text-align: center;
+}
+
+.os-switcher__preview {
+  border-radius: 16px;
+}
+
+.os-switcher__name {
+  margin: 12px 0 14px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.os-window__icon {
-  flex: none;
-  border-radius: 5px;
-}
-
-.os-window__controls {
+.os-switcher__list {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.os-win-btn {
+.os-switcher__item {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: #dcdcdf;
-  color: #3d3846;
-  cursor: pointer;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
 }
 
-.os-win-btn svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 1.7;
-}
-
-.os-win-btn:hover {
-  background: #c8c7cc;
-  color: #1f1f1f;
-}
-
-.os-win-btn--close:hover {
-  background: #e01b24;
+.os-switcher__item.is-current {
+  background: #3584e4;
   color: #fff;
+  font-weight: 600;
 }
 
-.os-window__body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  background: #fff;
-  /* 窗口里没有站点顶栏：归零后页面组件里的 sticky（写文章顶栏、卡片目录）会贴窗口顶部 */
-  --vp-nav-height: 0px;
-}
-
-.os-resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  cursor: nwse-resize;
-  touch-action: none;
-}
-
-.os-resize::after {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 8px;
-  height: 8px;
-  border-right: 2px solid #a3a2a8;
-  border-bottom: 2px solid #a3a2a8;
-  border-bottom-right-radius: 3px;
-  content: "";
-  opacity: 0.7;
+.os-switcher__item-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- 全屏应用概览（活动 / 显示应用程序） ---------- */
@@ -1570,15 +1362,6 @@ onBeforeUnmount(() => {
 
   .os-dock__tip {
     display: none;
-  }
-
-  .os-window {
-    border-radius: 0;
-  }
-
-  .os-window__bar {
-    height: 44px;
-    cursor: default;
   }
 
   .os-panel--system {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DOCS } from "./helpers.mjs";
 import { collectPages } from "../docs/.vitepress/permalinks.ts";
 import { desktopRelPath } from "../docs/.vitepress/theme/desktop/paths.ts";
+import { createWindowManager } from "../docs/.vitepress/theme/desktop/windowManager.ts";
 
 const read = (rel) => readFileSync(join(DOCS, rel), "utf8");
 
@@ -98,10 +99,8 @@ test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita �
     "os-dock",
     "os-desktop",
     "os-window",
-    "os-win-btn",
     "startDrag",
     "startResize",
-    "pointermove",
     "toggleMaximize",
     "minimizeWindow",
     "closeWindow",
@@ -145,6 +144,26 @@ test("DesktopOS：GNOME / Ubuntu 风格桌面（顶栏 + 左侧 Dock + Adwaita �
 
   assert.ok(os.includes("withBase"), "站内链接需经 withBase（兼容子路径部署）");
   assert.ok(os.includes('"_blank"'), "外链应新开标签");
+
+  // 窗口外观与窗口管理已拆到独立文件（wmkit 式三层拆分）
+  const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
+  for (const token of [
+    "os-window",
+    "os-window__bar",
+    "os-win-btn",
+    "os-window__body",
+    "is-active",
+    "is-max",
+    "is-tiled",
+    "pointerdown",
+  ]) {
+    assert.ok(frame.includes(token), `OsWindowFrame 应包含 ${token}`);
+  }
+  assert.ok(os.includes("OsWindowFrame"), "DesktopOS 应使用 OsWindowFrame 渲染窗口");
+  const controller = read(".vitepress/theme/desktop/useWindowManager.ts");
+  for (const token of ["pointermove", "detectSnap", "startDrag", "startResize", "snapRect"]) {
+    assert.ok(controller.includes(token), `DOM 控制器应包含 ${token}`);
+  }
 });
 
 test("Dock 默认在底部居中（横向排列）", () => {
@@ -164,10 +183,12 @@ test("图标：统一用 Yaru/Adwaita 风格的 SVG（OsAppIcon），不再依�
   }
   const os = read(".vitepress/theme/components/DesktopOS.vue");
   assert.ok(os.includes('import OsAppIcon from "./OsAppIcon.vue"'), "桌面应引入图标组件");
-  for (const slot of ["os-desktop__glyph", "os-dock__glyph", "os-app__glyph", "os-window__icon"]) {
+  for (const slot of ["os-desktop__glyph", "os-dock__glyph", "os-app__glyph"]) {
     const re = new RegExp(`<OsAppIcon class="${slot}"`);
     assert.ok(re.test(os), `${slot} 应换成 OsAppIcon`);
   }
+  const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
+  assert.ok(frame.includes('class="os-window__icon"'), "os-window__icon 应换成 OsAppIcon（窗口标题栏）");
   assert.ok(!os.includes("{{ app.icon }}"), "Dock/桌面/概览不应再用 emoji 字段");
   assert.ok(!os.includes("🔊") && !os.includes("🔋"), "顶栏托盘应换成 SVG 图标");
 });
@@ -185,12 +206,13 @@ test("快捷键与窗口行为：GNOME 风格", () => {
     "ArrowUp",
     "ArrowDown",
     'key.toLowerCase() === "h"',
-    "is-active",
   ]) {
     assert.ok(os.includes(token), `应实现 ${token}`);
   }
-  // Adwaita 失焦窗口样式
-  assert.ok(os.includes(".os-window:not(.is-active)"), "失焦窗口标题栏应变浅");
+  // Yaru / Adwaita 失焦窗口样式（在 OsWindowFrame 里）
+  const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
+  assert.ok(frame.includes(":not(.is-active)"), "失焦窗口标题栏应变浅");
+  assert.ok(frame.includes("is-active"), "活动窗口要有 is-active 状态");
   // Dock 点击行为：已聚焦则最小化
   assert.ok(os.includes("focusedWindow.value?.id === existing.id"), "点击已聚焦的 Dock 应用应最小化");
 });
@@ -302,7 +324,8 @@ test("文件管理器：文章用文件夹/文档图标呈现，点击打开阅�
   assert.ok(os.includes("DesktopFileManager.vue"), "APP_WINDOWS 应接入文件管理器");
   assert.ok(os.includes("DesktopReaderWindow.vue"), "APP_WINDOWS 应接入阅读器");
   assert.ok(os.includes("function openReader("), "应有 openReader 打开阅读器窗口");
-  assert.ok(os.includes("payload?: { relPath?: string }"), "窗口应携带阅读文章路径");
+  const wmSrc = read(".vitepress/theme/desktop/windowManager.ts");
+  assert.ok(wmSrc.includes("payload?: { relPath?: string }"), "窗口应携带阅读文章路径");
   assert.ok(os.includes("openArticle"), "文件管理器点击文章应转到阅读器");
 
   const icon = read(".vitepress/theme/components/OsAppIcon.vue");
@@ -331,6 +354,157 @@ test("desktopRelPath：Teek 的 relativePath（带前导斜杠、缺 .md）能�
   const reader = read(".vitepress/theme/components/DesktopReaderWindow.vue");
   assert.ok(reader.includes("pageModules[`/${rel}`]"), "阅读器按归一化路径查 md 组件");
   assert.ok(reader.includes("desktopRelPath(item.relativePath) === relPath.value"), "post 匹配也走归一化");
+});
+
+test("窗口管理器：wmkit 式三层拆分（纯状态机 / DOM 控制器 / 窗口外观）", () => {
+  const machine = read(".vitepress/theme/desktop/windowManager.ts");
+  // 状态机不碰 DOM，可以在 Node 里直接跑
+  assert.ok(!/document\.|window\.(addEventListener|innerWidth)/.test(machine), "状态机不应碰 DOM");
+  for (const token of [
+    "createWindowManager",
+    "WmWindow",
+    "WmRect",
+    "WM_MIN_W",
+    "WM_EDGE_X",
+    "export function createWindowManager",
+    "focus(",
+    "minimize(",
+    "maximize(",
+    "restoreDown(",
+    "toggleMaximize(",
+    "tile(",
+    "detach(",
+    "snapRect(",
+    "clampInto(",
+    "setBounds(",
+    "cascade(",
+    "cycleOrder(",
+  ]) {
+    assert.ok(machine.includes(token), `状态机应包含 ${token}`);
+  }
+
+  const controller = read(".vitepress/theme/desktop/useWindowManager.ts");
+  for (const token of [
+    "useDesktopWindows",
+    "TOPBAR_H",
+    "WmResizeDir",
+    "pointermove",
+    "detectSnap",
+    "startDrag",
+    "startResize",
+    "onPointerMove",
+    "onPointerUp",
+    "SNAP_EDGE",
+    "switcher",
+    "cycleSwitcher",
+    "commitSwitcher",
+    "attach()",
+  ]) {
+    assert.ok(controller.includes(token), `DOM 控制器应包含 ${token}`);
+  }
+
+  // 窗口外观：Yaru 浅色 —— 圆角 + 分层阴影 + headerbar 渐变 + 居中粗体标题 + 圆形按钮
+  const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
+  for (const token of [
+    "border-radius: 12px",
+    "linear-gradient(180deg, #ffffff 0%, #f3f2f4 100%)",
+    "grid-template-columns: 84px minmax(0, 1fr) 84px",
+    "font-weight: 700",
+    "border-radius: 50%",
+    "#e01b24",
+    "rgba(0, 0, 0, 0.1)",
+    "os-window__grip",
+    "ns-resize",
+    "ew-resize",
+    "nwse-resize",
+    "nesw-resize",
+    "os-window-in",
+  ]) {
+    assert.ok(frame.includes(token), `窗口外观应包含 ${token}`);
+  }
+  assert.ok(frame.includes('dir: "n"') && frame.includes('dir: "se"'), "应有 8 向缩放把手");
+  assert.ok(frame.includes('v-if="!win.maximized"'), "最大化后按钮要变还原图标");
+  assert.ok(!frame.includes("<iframe"), "窗口外观不依赖 iframe");
+
+  // 桌面壳里接上贴靠预览与窗口切换器 UI
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  assert.ok(os.includes("os-snap"), "应有贴靠预览层");
+  assert.ok(os.includes("os-switcher"), "应有窗口切换器 UI");
+  assert.ok(os.includes("switcherList"), "切换器列出窗口");
+  assert.ok(os.includes("commitSwitcher"), "松手确认切换");
+  assert.ok(os.includes("onKeyup"), "需要有 keyup 来确认切换");
+});
+
+test("窗口状态机行为：聚焦历史 / 最大化 / Ubuntu 半屏贴靠 / 边界约束", () => {
+  const wm = createWindowManager();
+  wm.setBounds({ w: 1280, h: 800, topbar: 32 }); // 工作区 1280 × 768
+
+  const a = wm.open({ id: "articles", title: "文章清单", icon: "📄", w: 800, h: 600 });
+  assert.equal(wm.active.value.id, "articles", "新窗口自动聚焦");
+  assert.ok(a.x > 0 && a.y > 0, "默认位置不贴边（居中 + 阶梯）");
+
+  wm.open({ id: "terminal", title: "终端", icon: "💻", w: 700, h: 500 });
+  const term = wm.find("terminal");
+  assert.equal(wm.active.value.id, "terminal", "后开的窗口在上面");
+  assert.ok(term.z > a.z, "z 递增");
+
+  // 聚焦历史 = GNOME 的切换顺序
+  wm.focus("articles");
+  assert.equal(wm.active.value.id, "articles");
+  assert.equal(wm.cycleOrder()[0].id, "articles", "最近聚焦的排在最前");
+  assert.equal(wm.cycleOrder()[1].id, "terminal");
+
+  // 最大化 / 还原
+  wm.maximize("articles");
+  assert.deepEqual([a.maximized, a.x, a.y, a.w, a.h], [true, 0, 0, 1280, 768], "最大化铺满工作区");
+  wm.toggleMaximize("articles");
+  assert.deepEqual([a.maximized, a.w, a.h], [false, 800, 600], "还原回原几何");
+
+  // Ubuntu 半屏贴靠
+  wm.tile("articles", "left");
+  assert.deepEqual([a.tiled, a.x, a.w, a.h], ["left", 0, 640, 768]);
+  wm.tile("articles", "right");
+  assert.deepEqual([a.tiled, a.x, a.w], ["right", 640, 640]);
+  wm.tile("articles", "right");
+  assert.deepEqual([a.tiled, a.w, a.h], ["", 800, 600], "同侧再贴一次还原");
+
+  // 拖动贴靠的窗口 → detach 恢复自由尺寸
+  wm.tile("articles", "left");
+  const detached = wm.detach("articles");
+  assert.equal(detached.w, 800, "detach 拿回原宽度");
+  assert.equal(a.tiled, "");
+
+  // 边界约束：不能把窗口拖出屏幕（标题栏始终抓得到）
+  wm.moveTo("articles", -9999, -9999);
+  assert.equal(a.y, 0, "上边界夹回 0");
+  assert.ok(a.x > -a.w + 100, "左边界保留标题栏可抓宽度");
+  wm.moveTo("articles", 99999, 99999);
+  assert.ok(a.x <= 1280 - 140, "右边界同理");
+  assert.ok(a.y <= 768 - 52, "下边界同理");
+
+  // 缩放有最小尺寸
+  wm.resizeTo("articles", { x: 10, y: 10, w: 50, h: 20 });
+  assert.deepEqual([a.w, a.h], [360, 240], "缩到最小尺寸为止");
+
+  // 最小化后焦点交给其它窗口
+  wm.minimize("articles");
+  assert.equal(a.minimized, true);
+  assert.notEqual(wm.active.value?.id, "articles");
+  wm.focus("articles");
+  assert.equal(a.minimized, false, "聚焦会还原最小化窗口");
+
+  // 视口变化：最大化 / 贴靠窗口重排，浮动窗口夹回屏内
+  wm.maximize("terminal");
+  wm.tile("articles", "left");
+  wm.setBounds({ w: 1000, h: 700, topbar: 32 });
+  assert.deepEqual([term.w, term.h], [1000, 668], "最大化窗口跟随视口");
+  assert.deepEqual([a.w, a.h], [500, 668], "贴靠窗口重算半屏");
+
+  // 关闭
+  wm.close("terminal");
+  assert.equal(wm.find("terminal"), undefined);
+  wm.close("articles");
+  assert.equal(wm.active.value, null, "全关掉后没有活动窗口");
 });
 
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
