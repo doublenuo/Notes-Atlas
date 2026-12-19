@@ -34,6 +34,7 @@ import KnowledgeCardNav from "./components/KnowledgeCardNav.vue";
 import WritePage from "./components/WritePage.vue";
 import SecretDocsPage from "./components/SecretDocsPage.vue";
 import ArticleEditLink from "./components/ArticleEditLink.vue";
+import DesktopOS from "./components/DesktopOS.vue";
 import ScrollDownArrow from "./components/ScrollDownArrow.vue";
 import ReloadPrompt from "./components/ReloadPrompt.vue";
 import AuthNav from "./auth/AuthNav.vue";
@@ -68,6 +69,7 @@ import "./styles/mobile-home.scss"; // 手机端首页/分类/标签/归档：�
 import "./styles/print.scss"; // 打印样式：导出 PDF 时只输出正文（须在主题 CSS 之后）
 import "./styles/auth.scss"; // 评论登录入口/弹窗/身份卡，以及 Twikoo 表单的登录门禁
 import "./styles/write.scss"; // 文章页「编辑」入口与顶部工具行（/write 在线编辑器）
+import "./styles/os-embed.scss"; // 桌面窗口 iframe 内嵌模式：隐藏站点外壳只留正文
 
 export default {
   extends: Teek,
@@ -123,7 +125,12 @@ export default {
       const { start: startRibbon, stop: stopRibbon } = useRibbon({ immediate: false, clickReRender: true });
       const ribbonEnabled = ref(false);
       // 顶层 index.md 即站点首页，判断方式与 permalinks.ts 保持一致
-      const isHomePage = computed(() => page.value.relativePath === "index.md");
+      // 站点首页原来在 index.md，现在 index.md 是 Web 桌面；旧的首页搬到了 /home（layout: home）
+      const isHomePage = computed(
+        () =>
+          page.value.relativePath === "index.md" ||
+          (page.value.frontmatter as { layout?: string } | undefined)?.layout === "home",
+      );
       // frontmatter.moments === true 的页面（朋友圈 /moments）在 page-top 挂载时间线，
       // 页面 md 因此可以只保留 frontmatter，不含任何 script/组件标签
       // （数据源是 04.随笔/02.moments/ 下的碎片，用法见该目录 README.md）
@@ -174,6 +181,10 @@ export default {
       // 私密文档页面（/secret，@pages/secretPage.md）由自绘解锁页接管
       const isSecretDocsPage = computed(
         () => (page.value.frontmatter as { secretDocs?: boolean } | undefined)?.secretDocs === true,
+      );
+      // Web 桌面首页（/，docs/index.md 的 desktop: true）由 DesktopOS 接管
+      const isDesktopPage = computed(
+        () => (page.value.frontmatter as { desktop?: boolean } | undefined)?.desktop === true,
       );
       // 文章页「编辑」入口：管理员登录后显示，且当前页是 docs 下的 md（filePath 是源文件相对路径）
       const { user } = useAuth();
@@ -295,7 +306,9 @@ export default {
                             ? h(WritePage)
                             : isSecretDocsPage.value
                               ? h(SecretDocsPage)
-                              : null,
+                              : isDesktopPage.value
+                                ? h(DesktopOS)
+                                : null,
         // PWA：新版本 / 离线就绪提示（组件内部SSR安全，仅在客户端注册 SW）
         "layout-bottom": () => (IS_PAGES ? h(ReloadPrompt) : [h(ReloadPrompt), h(AuthDialog)]),
         "not-found": () => h(NotFound),
