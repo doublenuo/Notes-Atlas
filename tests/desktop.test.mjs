@@ -194,6 +194,66 @@ test("快捷键与窗口行为：GNOME 风格", () => {
   assert.ok(os.includes("focusedWindow.value?.id === existing.id"), "点击已聚焦的 Dock 应用应最小化");
 });
 
+test("终端：内置命令系统（help / ls / cat / open / clear 等），不是假终端", () => {
+  const term = read(".vitepress/theme/components/TerminalWindow.vue");
+  for (const cmd of [
+    'name: "help"',
+    'name: "ls"',
+    'name: "ll"',
+    'name: "cd"',
+    'name: "cat"',
+    'name: "open"',
+    'name: "clear"',
+    'name: "tree"',
+    'name: "find"',
+    'name: "grep"',
+    'name: "ps"',
+    'name: "kill"',
+    'name: "neofetch"',
+    'name: "man"',
+    'name: "history"',
+    'name: "sudo"',
+  ]) {
+    assert.ok(term.includes(cmd), `终端应实现 ${cmd}`);
+  }
+  // 虚拟文件系统来自站点内容：文章 / 卡片 / 静态页目录
+  for (const token of [
+    "usePosts",
+    'query: "?raw"',
+    "/home/weno",
+    'dir("articles"',
+    'dir("cards"',
+    'dir("pages"',
+    'dir("secret"',
+    "/etc",
+    "/proc",
+    "normalizePath",
+    "lookup",
+    'event.key === "Tab"',
+    'event.key === "ArrowUp"',
+    'event.key === "Control"'.replace('Control', 'ArrowDown'),
+    "command not found",
+  ]) {
+    assert.ok(term.includes(token), `终端应包含 ${token}`);
+  }
+  assert.ok(term.includes("is-cmd") && term.includes("#300a24"), "Ubuntu 终端深紫配色与提示符样式");
+  assert.ok(!term.includes("<iframe"), "终端不依赖 iframe");
+});
+
+test("桌面接入终端：Dock / 概览 / Ctrl+Alt+T / 图标 / 桌面能力注入", () => {
+  const os = read(".vitepress/theme/components/DesktopOS.vue");
+  assert.ok(os.includes('id: "terminal", name: "终端"'), "应用清单应含终端");
+  assert.ok(os.includes('"terminal",'), "Dock 应放终端图标");
+  assert.ok(os.includes("TerminalWindow.vue"), "APP_WINDOWS 应接入 TerminalWindow");
+  assert.ok(os.includes('key.toLowerCase() === "t"'), "Ctrl+Alt+T 应打开终端");
+  assert.ok(os.includes("listWindows"), "终端应拿到窗口列表（ps / kill）");
+  assert.ok(os.includes("openApp"), "终端应能打开桌面应用");
+  assert.ok(os.includes("cycleWallpaper"), "终端应能切换壁纸");
+
+  const icon = read(".vitepress/theme/components/OsAppIcon.vue");
+  assert.ok(icon.includes("terminal:"), "图标表应含终端图标");
+});
+
 test("桌面复用组件支持 props 覆盖标题/描述（独立页面仍走 frontmatter）", () => {
   for (const file of ["KnowledgeCardsPage.vue", "SecretDocsPage.vue"]) {
     const src = read(`.vitepress/theme/components/${file}`);

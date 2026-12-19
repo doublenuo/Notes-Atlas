@@ -52,6 +52,7 @@ const APPS: OSApp[] = [
   { id: "donate", name: "欢迎打赏", icon: "☕", url: "/donate", group: "system" },
   { id: "privacy", name: "隐私政策", icon: "🛡️", url: "/privacy", group: "system" },
   { id: "disclaimer", name: "免责声明", icon: "⚠️", url: "/disclaimer", group: "system" },
+  { id: "terminal", name: "终端", icon: "💻", url: "", group: "system" },
   // 外链
   { id: "rss", name: "RSS 订阅", icon: "📡", url: "/feed.xml", group: "link", external: true },
   {
@@ -70,6 +71,7 @@ const DESKTOP_APP_IDS = ["home", "articles", "cards", "secret", "moments", "proj
 const DOCK_APP_IDS = [
   "home",
   "articles",
+  "terminal",
   "cards",
   "secret",
   "moments",
@@ -97,6 +99,7 @@ const ReadingWindow = defineAsyncComponent(() => import("./ReadingNotesPage.vue"
 const ReviewWindow = defineAsyncComponent(() => import("./YearReviewPage.vue"));
 const GuestbookWindow = defineAsyncComponent(() => import("./GuestbookPage.vue"));
 const FriendLinksWindow = defineAsyncComponent(() => import("./FriendLinksPage.vue"));
+const TerminalWindow = defineAsyncComponent(() => import("./TerminalWindow.vue"));
 
 /** 朋友圈页面的封面与签名（原来写在 @pages/momentsPage.md 的 frontmatter 里） */
 const MOMENTS_SIGNATURE = "零星的岛屿也能找到海";
@@ -143,10 +146,22 @@ const APP_WINDOWS: Record<string, WindowContent> = {
   privacy: { component: DesktopPageWindow, props: { path: "/@pages/privacy.md" } },
   disclaimer: { component: DesktopPageWindow, props: { path: "/@pages/disclaimer.md" } },
   donate: { component: DesktopPageWindow, props: { path: "/@pages/donate.md" } },
+  terminal: { component: TerminalWindow, syncTitle: true },
 };
 
 function windowContent(win: OSWindow): WindowContent {
   return APP_WINDOWS[win.id] ?? APP_WINDOWS.home!;
+}
+
+function windowProps(win: OSWindow): Record<string, unknown> {
+  const props: Record<string, unknown> = { ...(windowContent(win).props ?? {}) };
+  if (win.id === "terminal") {
+    // 终端里 ps / kill / open 要用到的桌面能力
+    props.windowId = win.id;
+    props.listWindows = () =>
+      windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
+  }
+  return props;
 }
 
 function windowListeners(win: OSWindow): Record<string, unknown> {
@@ -158,6 +173,14 @@ function windowListeners(win: OSWindow): Record<string, unknown> {
   }
   if (win.id === "home") {
     listeners.open = (id: string) => openById(id);
+  }
+  if (win.id === "terminal") {
+    listeners.openApp = (id: string) => openById(id);
+    listeners.closeWindow = (id: string) => {
+      const target = windows.value.find((item) => item.id === id);
+      if (target) closeWindow(target);
+    };
+    listeners.cycleWallpaper = () => cycleWallpaper();
   }
   return listeners;
 }
@@ -465,6 +488,13 @@ function onKeydown(event: KeyboardEvent): void {
     else openOverview();
     return;
   }
+  // Ctrl+Alt+T：打开终端（Ubuntu 默认快捷键）
+  if (event.ctrlKey && alt && key.toLowerCase() === "t") {
+    event.preventDefault();
+    const terminalApp = appById("terminal");
+    if (terminalApp) activateApp(terminalApp);
+    return;
+  }
   if (event.ctrlKey) return;
 
   // Super + 1..9：启动 / 聚焦 Dock 上第 N 个应用
@@ -625,7 +655,7 @@ onBeforeUnmount(() => {
         <div class="os-window__body">
           <component
             :is="windowContent(win).component"
-            v-bind="windowContent(win).props ?? {}"
+            v-bind="windowProps(win)"
             v-on="windowListeners(win)"
           />
         </div>
