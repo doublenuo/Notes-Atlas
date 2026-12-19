@@ -168,8 +168,7 @@ function windowProps(win: WmWindow): Record<string, unknown> {
   if (win.id === "terminal") {
     // 终端里 ps / kill / open 要用到的桌面能力
     props.windowId = win.id;
-    props.listWindows = () =>
-      wm.windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
+    props.listWindows = listWindows;
   }
   if (win.id === "reader") {
     props.relPath = win.payload?.relPath ?? "";
@@ -242,6 +241,10 @@ const {
 const windows = wm.windows;
 /** 当前聚焦窗口（状态机的活动窗口） */
 const focusedWindow = computed<WmWindow | null>(() => wm.active.value);
+
+/** 给终端的窗口列表（ps / kill 用）：引用固定，避免拖动窗口时终端被反复重渲染 */
+const listWindows = () =>
+  wm.windows.value.map((item) => ({ id: item.id, title: item.title, minimized: item.minimized }));
 
 const clockText = ref("");
 const dateText = ref("");

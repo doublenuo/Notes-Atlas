@@ -117,7 +117,6 @@ export function useDesktopWindows() {
     drag.startY = event.clientY;
     drag.from = { x: win.x, y: win.y, w: win.w, h: win.h };
     snap.value = "";
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   }
 
   function startResize(event: PointerEvent, win: WmWindow, dir: WmResizeDir): void {
@@ -130,7 +129,6 @@ export function useDesktopWindows() {
     drag.startY = event.clientY;
     drag.from = { x: win.x, y: win.y, w: win.w, h: win.h };
     snap.value = "";
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   }
 
   function onPointerMove(event: PointerEvent): void {

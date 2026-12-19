@@ -423,6 +423,16 @@ test("窗口管理器：wmkit 式三层拆分（纯状态机 / DOM 控制器 / �
     assert.ok(frame.includes(token), `窗口外观应包含 ${token}`);
   }
   assert.ok(frame.includes('dir: "n"') && frame.includes('dir: "se"'), "应有 8 向缩放把手");
+
+  // 回归：父层 .os-windows 是 pointer-events: none（桌面空白处要能被点到），
+  // 窗口这一层必须显式 pointer-events: auto，否则整扇窗口点不动、拖不动（"窗口卡住"）
+  const osSrc = read(".vitepress/theme/components/DesktopOS.vue");
+  const layer = osSrc.slice(osSrc.indexOf(".os-windows {"), osSrc.indexOf(".os-windows {") + 200);
+  assert.ok(layer.includes("pointer-events: none"), "窗口层容器不应拦截桌面点击");
+  assert.ok(/\.os-window \{[^}]*pointer-events: auto/s.test(frame), "窗口必须显式 pointer-events: auto");
+  // 指针捕获在视图层（标题栏 / 缩放手柄），拖动移出窗口也不丢事件
+  assert.ok(frame.includes("setPointerCapture"), "拖动/缩放应做指针捕获");
+
   assert.ok(frame.includes('v-if="!win.maximized"'), "最大化后按钮要变还原图标");
   assert.ok(!frame.includes("<iframe"), "窗口外观不依赖 iframe");
 

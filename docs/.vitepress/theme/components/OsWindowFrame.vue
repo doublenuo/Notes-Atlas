@@ -52,7 +52,14 @@ const frameStyle = computed(() => ({
 const resizable = computed(() => !props.win.maximized && !props.win.tiled);
 
 function onBarPointerDown(event: PointerEvent): void {
+  // 指针捕获挂在标题栏上：拖动中指针移出窗口也继续收到 pointermove
+  (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
   emit("drag-start", event);
+}
+
+function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
+  (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+  emit("resize-start", event, dir);
 }
 </script>
 
@@ -127,7 +134,7 @@ function onBarPointerDown(event: PointerEvent): void {
         :class="`os-window__grip--${grip.dir}`"
         :style="{ cursor: grip.cursor }"
         aria-hidden="true"
-        @pointerdown.stop="emit('resize-start', $event, grip.dir)"
+        @pointerdown.stop="onGripPointerDown($event, grip.dir)"
       ></span>
     </template>
   </section>
@@ -140,6 +147,9 @@ function onBarPointerDown(event: PointerEvent): void {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* 父层 .os-windows 是 pointer-events: none（桌面空白处要能被点到），
+     窗口这一层必须显式打开，否则整扇窗口点不动、拖不动 */
+  pointer-events: auto;
   border-radius: 12px;
   background: #fff;
   color: #1f1f1f;
