@@ -18,6 +18,8 @@ import {
  * 点击后展示由 auth-gateway 渲染好的 HTML（markdown-it + KaTeX，html: false 已防注入）。
  * 文档本身在站点构建时被排除（见 docs/.vitepress/plugins/secretDocs.js）。
  */
+// 桌面窗口里渲染时由 DesktopOS 传 heading/desc；作为独立页面（/secret）时回退到 frontmatter
+const props = defineProps<{ heading?: string; desc?: string }>();
 const { frontmatter } = useData();
 const { user } = useAuth();
 
@@ -36,10 +38,12 @@ const docError = ref("");
 
 const isAdmin = computed(() => Boolean(user.value?.isAdmin));
 const pageTitle = computed(() => {
+  if (props.heading) return props.heading;
   const title = frontmatter.value.title;
   return typeof title === "string" && title.trim() ? title.trim() : "私密文档";
 });
 const desc = computed(() => {
+  if (props.desc) return props.desc;
   const fm = frontmatter.value as { desc?: string; description?: string };
   return fm.desc || fm.description || "带密码保护的私密笔记。";
 });

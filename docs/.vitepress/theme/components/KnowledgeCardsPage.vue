@@ -4,15 +4,19 @@ import { useData, withBase } from "vitepress";
 import { useKnowledgeCards } from "../composables/useKnowledgeCards";
 import { UNCATEGORIZED_TITLE } from "../../plugins/knowledgeCardsCore.js";
 
+// 桌面窗口里渲染时由 DesktopOS 传 heading/desc；作为独立页面（/cards）时回退到 frontmatter
+const props = defineProps<{ heading?: string; desc?: string }>();
 const { frontmatter } = useData();
 const { groups } = useKnowledgeCards();
 
 const pageTitle = computed(() => {
+  if (props.heading) return props.heading;
   const title = frontmatter.value.title;
   return typeof title === "string" && title.trim() ? title.trim() : "知识卡片";
 });
 
 const desc = computed(() => {
+  if (props.desc) return props.desc;
   const fm = frontmatter.value as { desc?: string; description?: string };
   return fm.desc || fm.description || "一题一卡：先自己回答，再展开参考答案与易错点。";
 });
