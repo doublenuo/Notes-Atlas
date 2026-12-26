@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DOCS } from "./helpers.mjs";
 import { collectPages } from "../docs/.vitepress/permalinks.ts";
@@ -652,6 +652,45 @@ test("操作系统化：锁屏 / 通知中心 / 日历 / 快速设置 / 右键�
     'key === "ArrowLeft" ? "left" : "right"',
   ]) {
     assert.ok(os.includes(token), `快捷键应包含 ${token}`);
+  }
+});
+
+test("vue API 必须显式 import（漏 import 会让整个桌面 setup 抛错 → 页面打不开）", () => {
+  const apis = [
+    "computed",
+    "reactive",
+    "ref",
+    "shallowRef",
+    "onMounted",
+    "onBeforeUnmount",
+    "onUnmounted",
+    "nextTick",
+    "watch",
+    "watchEffect",
+    "defineAsyncComponent",
+    "toRaw",
+    "markRaw",
+  ];
+  const dir = join(DOCS, ".vitepress/theme/components");
+  const files = readdirSync(dir).filter((name) => name.endsWith(".vue"));
+  assert.ok(files.length > 10, "应扫描到组件目录下的 .vue 文件");
+  for (const name of files) {
+    const src = readFileSync(join(dir, name), "utf8");
+    const script = src.split("</script>")[0] ?? "";
+    if (!script.includes("<script")) continue;
+    const imported = new Set();
+    const match = script.match(/import\s*\{([^}]*)\}\s*from\s*"vue"/);
+    if (match) {
+      for (const item of match[1].split(",")) imported.add(item.trim());
+    }
+    for (const api of apis) {
+      const re = new RegExp(`(?<![\\w.])${api}\\s*\\(`);
+      if (!re.test(script)) continue;
+      assert.ok(
+        imported.has(api) || script.includes(`import { ${api}`) || script.includes(`, ${api}`),
+        `${name} 用了 ${api}() 但没从 vue import`,
+      );
+    }
   }
 });
 
