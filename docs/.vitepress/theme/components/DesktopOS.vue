@@ -233,9 +233,9 @@ function windowListeners(win: WmWindow): Record<string, unknown> {
 
 const WALLPAPERS = [
   {
-    name: "Ubuntu 紫",
+    name: "Ubuntu 24.04",
     background:
-      "radial-gradient(1100px 760px at 18% 8%, #9a4a8c 0%, rgba(154, 74, 140, 0) 62%), linear-gradient(140deg, #2c001e 0%, #4d1b46 46%, #77216f 100%)",
+      "radial-gradient(760px 520px at 78% 14%, #b14bc4 0%, rgba(177, 75, 196, 0) 62%), radial-gradient(680px 460px at 16% 26%, #e95420 0%, rgba(233, 84, 32, 0) 58%), radial-gradient(900px 640px at 62% 92%, #6d1f63 0%, rgba(109, 31, 99, 0) 62%), linear-gradient(140deg, #2c001e 0%, #4a1345 52%, #7d2a63 100%)",
   },
   {
     name: "星云",
@@ -630,6 +630,14 @@ function launch(app: OSApp): void {
   openApp(app);
 }
 
+/** 概览上方的窗口缩略（GNOME 概览里那排正在运行的窗口） */
+const openWindowList = computed<WmWindow[]>(() => wm.openWindows());
+
+function focusFromOverview(win: WmWindow): void {
+  closeOverview();
+  wm.focus(win.id);
+}
+
 function togglePanel(name: "system" | "clock"): void {
   panel.value = panel.value === name ? "" : name;
 }
@@ -665,14 +673,8 @@ function onKeydown(event: KeyboardEvent): void {
   const meta = event.metaKey; // Super 键
   const alt = event.altKey;
 
-  // 锁屏状态：只响应解锁
-  if (locked.value) {
-    if (key === "Enter" || key === "Escape" || key === " ") {
-      event.preventDefault();
-      unlockScreen();
-    }
-    return;
-  }
+  // 锁屏状态：屏蔽桌面快捷键（解锁交互由 DesktopLockScreen 自己处理）
+  if (locked.value) return;
 
   if (key === "Escape") {
     if (switcher.open) cancelSwitcher();
@@ -899,7 +901,12 @@ onBeforeUnmount(() => {
         @contextmenu.prevent.stop="dockMenu($event, app)"
       >
         <OsAppIcon class="os-dock__glyph" :name="app.id" :size="dockSize" aria-hidden="true" />
-        <span v-if="showIndicator && isRunning(app.id)" class="os-dock__dot" aria-hidden="true"></span>
+        <span
+          v-if="showIndicator && isRunning(app.id)"
+          class="os-dock__dot"
+          :class="{ 'is-active': focusedWindow?.id === app.id }"
+          aria-hidden="true"
+        ></span>
         <span class="os-dock__tip">
           {{ app.name }}<template v-if="index < 9"> · Super+{{ index + 1 }}</template>
         </span>
@@ -932,13 +939,21 @@ onBeforeUnmount(() => {
 
     <!-- 顶部面板（GNOME Top Bar） -->
     <header class="os-topbar">
-      <button class="os-topbar__item os-topbar__activities" type="button" @click="openOverview()">
-        活动
-      </button>
+      <div class="os-topbar__left">
+        <button class="os-topbar__item os-topbar__activities" type="button" @click="openOverview()">
+          活动
+        </button>
+        <span v-if="focusedWindow && !overviewOpen" class="os-topbar__appname">{{ focusedWindow.title }}</span>
+      </div>
       <button class="os-topbar__item os-topbar__clock" type="button" @click="togglePanel('clock')">
         {{ clockText }}
       </button>
       <div class="os-topbar__tray">
+        <span v-if="dnd" class="os-topbar__moon" title="勿扰模式" aria-hidden="true">
+          <svg viewBox="0 0 16 16">
+            <path d="M10.6 2.4a5.6 5.6 0 1 0 3 7.4 6.4 6.4 0 0 1-3-7.4z" fill="currentColor" />
+          </svg>
+        </span>
         <span class="os-topbar__layout" aria-hidden="true">zh</span>
         <button
           class="os-topbar__quick"
@@ -1137,6 +1152,25 @@ onBeforeUnmount(() => {
             @keydown.esc.stop="closeOverview()"
           />
         </div>
+        <div v-if="openWindowList.length" class="os-overview__windows" aria-label="打开的窗口">
+          <button
+            v-for="win in openWindowList"
+            :key="win.id"
+            class="os-overview__win"
+            :class="{ 'is-active': focusedWindow?.id === win.id }"
+            type="button"
+            @click="focusFromOverview(win)"
+          >
+            <span class="os-overview__win-bar" aria-hidden="true">
+              <OsAppIcon :name="win.id" :size="14" aria-hidden="true" />
+              <span class="os-overview__win-title">{{ win.title }}</span>
+            </span>
+            <span class="os-overview__win-body" :style="{ background: WALLPAPERS[wallpaperIndex]?.background ?? '' }">
+              <span class="os-overview__win-kicker">{{ win.tiled ? `已贴靠：${win.tiled === "left" ? "左" : "右"}半屏` : win.maximized ? "已最大化" : "窗口" }}</span>
+            </span>
+          </button>
+        </div>
+
         <div v-if="filteredApps.length" class="os-overview__grid" @click.self="closeOverview()">
           <button
             v-for="app in filteredApps"
@@ -1203,6 +1237,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .os-root {
+  /* Yaru 的强调色是 Ubuntu 橙（不是 GNOME 蓝） */
+  --os-accent: #e95420;
+  --os-accent-hover: #c7461a;
+  --os-accent-soft: #fdeae1;
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -1248,6 +1286,13 @@ onBeforeUnmount(() => {
   background: transparent;
   color: #fff;
   cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+/* Ubuntu 桌面图标（desktop-icons-ng 风格）：悬停橙色描边底、文字带阴影 */
+.os-desktop__icon:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(233, 84, 32, 0.55);
 }
 
 .os-desktop__icon:hover {
@@ -1284,10 +1329,40 @@ onBeforeUnmount(() => {
   align-items: center;
   height: 32px;
   padding: 0 8px;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.9);
   color: #fff;
   font-size: 12.5px;
+  font-weight: 600;
   backdrop-filter: blur(12px);
+}
+
+.os-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.os-topbar__appname {
+  max-width: 240px;
+  overflow: hidden;
+  padding-left: 2px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.os-topbar__moon {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.os-topbar__moon svg {
+  width: 13px;
+  height: 13px;
 }
 
 .os-topbar__item {
@@ -1320,6 +1395,7 @@ onBeforeUnmount(() => {
 }
 
 .os-topbar__tray {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1650,7 +1726,7 @@ onBeforeUnmount(() => {
 }
 
 .os-switcher__item.is-current {
-  background: #3584e4;
+  background: var(--os-accent, #e95420);
   color: #fff;
   font-weight: 600;
 }
@@ -1947,7 +2023,7 @@ onBeforeUnmount(() => {
 }
 
 .os-cal__day.is-today {
-  background: #3584e4;
+  background: var(--os-accent, #e95420);
   color: #fff;
   font-weight: 700;
 }
@@ -1978,14 +2054,14 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   padding: 3px 8px;
   background: transparent;
-  color: #1c71d8;
+  color: var(--os-accent, #e95420);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .os-notices__clear:hover {
-  background: #e3f1fb;
+  background: var(--os-accent-soft, #fdeae1);
 }
 
 .os-notices__list {
@@ -2092,12 +2168,12 @@ onBeforeUnmount(() => {
 }
 
 .os-qs__tile.is-on {
-  background: #3584e4;
+  background: var(--os-accent, #e95420);
   color: #fff;
 }
 
 .os-qs__tile.is-on:hover {
-  background: #1f73d6;
+  background: var(--os-accent-hover, #c7461a);
 }
 
 .os-qs__glyph {
@@ -2146,7 +2222,7 @@ onBeforeUnmount(() => {
 
 .os-qs__slider input {
   flex: 1;
-  accent-color: #3584e4;
+  accent-color: var(--os-accent, #e95420);
 }
 
 /* ---------- 通知 toast ---------- */
@@ -2258,7 +2334,7 @@ onBeforeUnmount(() => {
 }
 
 .os-ctx__item:hover {
-  background: #3584e4;
+  background: var(--os-accent, #e95420);
   color: #fff;
 }
 
@@ -2291,5 +2367,97 @@ onBeforeUnmount(() => {
 
 .os-dock__item.is-focused {
   background: rgba(255, 255, 255, 0.2);
+}
+
+/* ---------- 概览：窗口缩略（GNOME 概览上方那排） ---------- */
+.os-overview__windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: center;
+  width: min(880px, 92vw);
+  margin-top: 22px;
+  padding: 4px;
+}
+
+.os-overview__win {
+  width: 176px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 14px 30px -14px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.os-overview__win:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 18px 36px -14px rgba(0, 0, 0, 0.7);
+}
+
+.os-overview__win.is-active {
+  box-shadow:
+    0 0 0 2px var(--os-accent, #e95420),
+    0 18px 36px -14px rgba(0, 0, 0, 0.7);
+}
+
+.os-overview__win-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  background: rgba(24, 22, 30, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.os-overview__win-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.os-overview__win-body {
+  display: flex;
+  align-items: flex-end;
+  height: 94px;
+  padding: 8px;
+  background-size: cover;
+  background-position: center;
+}
+
+.os-overview__win-kicker {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 10.5px;
+}
+
+/* 活动窗口的指示点是橙色长条（GNOME / Ubuntu 的活动态） */
+.os-dock__dot.is-active {
+  width: 14px;
+  border-radius: 3px;
+  background: var(--os-accent, #e95420);
+  box-shadow: none;
+}
+
+.os-dock__item:hover .os-dock__glyph {
+  transform: scale(1.1);
+}
+
+.os-dock__glyph {
+  transition: transform 0.14s ease;
 }
 </style>

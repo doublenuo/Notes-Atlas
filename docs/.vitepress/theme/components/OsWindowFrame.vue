@@ -194,7 +194,7 @@ function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
 }
 
 .os-window:not(.is-active) .os-window__bar {
-  background: linear-gradient(180deg, #f7f6f8 0%, #efedf0 100%);
+  background: #f2f1f3;
 }
 
 .os-window:not(.is-active) .os-window__title,
@@ -221,9 +221,9 @@ function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
   align-items: center;
   height: 46px;
   padding: 0 8px;
-  background: linear-gradient(180deg, #ffffff 0%, #f3f2f4 100%);
-  border-bottom: 1px solid #d8d7dc;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  /* Yaru（Ubuntu 浅色）headerbar 是平色浅灰，不是渐变 */
+  background: #f6f5f4;
+  border-bottom: 1px solid #cdc7c2;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -250,10 +250,9 @@ function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
   min-width: 0;
   margin: 0;
   color: #1f1f1f;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 800;
   line-height: 1.3;
-  letter-spacing: 0.01em;
 }
 
 .os-window__label {
@@ -310,7 +309,7 @@ function onGripPointerDown(event: PointerEvent, dir: WmResizeDir): void {
 }
 
 .os-win-btn:focus-visible {
-  outline: 2px solid #3584e4;
+  outline: 2px solid var(--os-accent, #e95420);
   outline-offset: 1px;
 }
 

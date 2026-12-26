@@ -272,7 +272,7 @@ const ABOUT: Array<{ label: string; value: string }> = [
 }
 
 .st__nav-item.is-active {
-  background: #3584e4;
+  background: var(--os-accent, #e95420);
   color: #fff;
   font-weight: 600;
 }
@@ -337,7 +337,7 @@ const ABOUT: Array<{ label: string; value: string }> = [
 
 .st__wallpaper.is-active .st__wallpaper-thumb {
   box-shadow:
-    0 0 0 3px #3584e4,
+    0 0 0 3px var(--os-accent, #e95420),
     0 8px 18px -8px rgba(0, 0, 0, 0.4);
 }
 
@@ -355,7 +355,7 @@ const ABOUT: Array<{ label: string; value: string }> = [
 
 .st__slider input {
   flex: 1;
-  accent-color: #3584e4;
+  accent-color: var(--os-accent, #e95420);
 }
 
 .st__slider-value {
@@ -377,7 +377,7 @@ const ABOUT: Array<{ label: string; value: string }> = [
 .st__switch input {
   width: 16px;
   height: 16px;
-  accent-color: #3584e4;
+  accent-color: var(--os-accent, #e95420);
 }
 
 .st__note {

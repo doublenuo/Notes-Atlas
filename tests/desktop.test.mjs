@@ -455,9 +455,10 @@ test("窗口管理器：wmkit 式三层拆分（纯状态机 / DOM 控制器 / �
   const frame = read(".vitepress/theme/components/OsWindowFrame.vue");
   for (const token of [
     "border-radius: 12px",
-    "linear-gradient(180deg, #ffffff 0%, #f3f2f4 100%)",
+    "background: #f6f5f4",
+    "border-bottom: 1px solid #cdc7c2",
     "grid-template-columns: 84px minmax(0, 1fr) 84px",
-    "font-weight: 700",
+    "font-weight: 800",
     "border-radius: 50%",
     "#e01b24",
     "rgba(0, 0, 0, 0.1)",
@@ -583,7 +584,20 @@ test("操作系统化：锁屏 / 通知中心 / 日历 / 快速设置 / 右键�
     assert.ok(os.includes(token), `桌面应包含锁屏能力 ${token}`);
   }
   const lock = read(".vitepress/theme/components/DesktopLockScreen.vue");
-  for (const token of ["lock__clock", "lock__date", "lock__avatar", "解锁", "emit('unlock')"]) {
+  for (const token of [
+    "lock__clock",
+    "lock__date",
+    "lock__avatar",
+    "解锁",
+    'emit("unlock")',
+    // 两步解锁：点击/回车 → 密码框（GNOME 锁屏手感）
+    "const step = ref",
+    "openAuth",
+    "lock__input",
+    "lock__form",
+    'step === "auth"',
+    "type=\"password\"",
+  ]) {
     assert.ok(lock.includes(token), `锁屏组件应包含 ${token}`);
   }
 
@@ -642,6 +656,21 @@ test("操作系统化：锁屏 / 通知中心 / 日历 / 快速设置 / 右键�
   }
   const icon = read(".vitepress/theme/components/OsAppIcon.vue");
   assert.ok(icon.includes("settings:"), "图标表应含设置图标");
+
+  // Ubuntu / Yaru 还原度：橙色强调、黑色顶栏 + 当前应用名、概览窗口缩略
+  assert.ok(os.includes("--os-accent: #e95420"), "Yaru 强调色是 Ubuntu 橙");
+  assert.ok(os.includes("os-topbar__appname"), "顶栏左侧要显示当前聚焦应用名");
+  assert.ok(os.includes("background: rgba(0, 0, 0, 0.9)"), "顶栏是纯黑（Ubuntu 顶栏）");
+  assert.ok(os.includes("os-topbar__moon"), "勿扰模式开启时顶栏显示月亮图标");
+  assert.ok(os.includes("os-overview__windows") && os.includes("openWindowList"), "概览上方要有窗口缩略");
+  assert.ok(os.includes("os-overview__win"), "窗口缩略卡片");
+  assert.ok(os.includes("focusFromOverview"), "点缩略聚焦窗口");
+  assert.ok(os.includes("Ubuntu 24.04"), "默认壁纸是 Ubuntu 24.04 风格");
+  assert.ok(os.includes("os-dock__dot") && os.includes("is-active"), "活动窗口的 Dock 指示点是橙色长条");
+  const frameStyles = read(".vitepress/theme/components/OsWindowFrame.vue");
+  assert.ok(frameStyles.includes("var(--os-accent"), "窗口按钮焦点环用 Yaru 橙");
+  const settingsStyles = read(".vitepress/theme/components/DesktopSettingsWindow.vue");
+  assert.ok(settingsStyles.includes("var(--os-accent"), "设置里的选中态也用 Yaru 橙");
 
   // 快捷键：Super+L / W / D / ←→ 贴靠
   for (const token of [
